@@ -1,0 +1,64 @@
+// 右侧 Dock：resize / 隐藏把手 / popout 全屏 + 插件注册
+const TABS = [
+  { key: "jobs", label: "职位" },
+  { key: "greet", label: "打招呼" },
+  { key: "interview", label: "面试" },
+  { key: "resume", label: "简历" },
+];
+const LS = { width: "jl.width", open: "jl.open", tab: "jl.tab" };
+const ls = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+
+function JobLaiEntry() {
+  const [open, setOpen] = React.useState(ls(LS.open, "0") === "1");
+  const [tab, setTab] = React.useState(ls(LS.tab, "jobs"));
+  const [width, setWidth] = React.useState(Number(ls(LS.width, "420")) || 420);
+  const [dragging, setDragging] = React.useState(false);
+
+  React.useEffect(() => { try { localStorage.setItem(LS.open, open ? "1" : "0"); } catch {} }, [open]);
+  React.useEffect(() => { try { localStorage.setItem(LS.tab, tab); } catch {} }, [tab]);
+
+  const startDrag = down => {
+    down.preventDefault();
+    setDragging(true);
+    const move = ev => { setWidth(Math.max(320, Math.min(760, window.innerWidth - ev.clientX))); };
+    const up = () => {
+      setDragging(false);
+      try { localStorage.setItem(LS.width, String(Math.max(320, Math.min(760, window.innerWidth - ev.clientX)))); } catch {}
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+  };
+
+  const popout = () => window.open(JOBLAI_BASE, "_blank", "width=1200,height=850");
+
+  if (!open) return h("div", { className: "jl-handle", onClick: () => setOpen(true), title: "展开 JobLai" }, "JobLai");
+
+  return h("div", { className: "jl-dock", style: { width: width + "px" } },
+    h("div", { className: "jl-dock-resize" + (dragging ? " on" : ""), onMouseDown: startDrag, title: "拖拽调整宽度" }),
+    h("div", { className: "jl-dock-head" },
+      h("span", { className: "jl-dock-title" }, "💼 JobLai"),
+      h("button", { className: "jl-btn", onClick: popout, title: "独立窗口打开完整版" }, "⤢ 全屏"),
+      h("button", { className: "jl-btn", onClick: () => setOpen(false), title: "收起" }, "»")),
+    h("div", { className: "jl-tabs" },
+      TABS.map(t => h("button", {
+        key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),
+      }, t.label))),
+    h("div", { className: "jl-dock-body" },
+      h(ErrBoundary, { key: tab },
+        tab === "jobs" ? h(JobsPane) : tab === "greet" ? h(GreetPane)
+          : tab === "interview" ? h(InterviewPane) : h(ResumePane))));
+}
+
+const inject$ = ["slots"];
+function apply(ctx) {
+  ctx.slots.inject("conversation.session.header.actions", () =>
+    ctx.slots.register({
+      name: "conversation.session.header.actions",
+      id: "joblai-entry",
+      order: 90,
+    }, JobLaiEntry));
+}
+exports.apply = apply;
+exports.inject = inject$;

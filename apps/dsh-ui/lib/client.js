@@ -1,150 +1,382 @@
 /**
- * JobLai DSH UI 插件 — client bundle（手写 CJS factory 格式，协议同 dsh-client-ui-jobs）
- * 挂载点：conversation.session.header.actions（会话头操作区）
- * PoC v0.1：JobLai 入口按钮 + 面板（真实拉取 job-server 8601 数据 + 四功能页签占位）
+ * JobLai DSH UI 插件 — 由 scripts/build.mjs 生成（勿手改，改 src/）
+ * 组成：00-base.js + 10-api.js + 20-style.js + 30-pages.js + 40-dock.js
  */
 window.__ModuleLoader__.load({
 	id: "@joblai/dsh-ui",
 	factory: (require) => {
 		var module = { exports: {} };
 		var exports = module.exports;
+		//#region src/00-base.js
+		// 基础：React 绑定 + h helper + 语义小组件
 		const React = require("react");
-
+		const h = (type, props, ...kids) => React.createElement(type, props, ...kids.flat(9).filter(k => k != null && k !== false && k !== true));
+		
+		const Btn = ({ kind, children, ...p }) => h("button", { className: "jl-btn" + (kind ? " jl-btn-" + kind : ""), ...p }, children);
+		const Chip = ({ accent, children, ...p }) => h("span", { className: "jl-chip" + (accent ? " jl-chip-accent" : ""), ...p }, children);
+		const Empty = ({ children }) => h("div", { className: "jl-empty" }, children);
+		const Spin = ({ label }) => h("div", { className: "jl-empty" }, "⟳ " + (label || "加载中…"));
+		const Meta = ({ children }) => h("span", { className: "jl-meta" }, children);
+		const Link = ({ href, children, ...p }) => h("a", { href, target: "_blank", rel: "noopener", className: "jl-link", ...p }, children);
+		
+		// 错误边界：页签渲染崩溃时显示错误而非拖垮整个 dock
+		class ErrBoundary extends React.Component {
+		  constructor(p) { super(p); this.state = { err: null }; }
+		  static getDerivedStateFromError(err) { return { err }; }
+		  componentDidCatch(err) { try { console.error("[JobLai]", err); } catch {} }
+		  render() {
+		    if (this.state.err) return h("div", { className: "jl-empty" }, "❌ 页面渲染出错：", String(this.state.err.message || this.state.err));
+		    return this.props.children;
+		  }
+		}
+		
+		//#endregion
+		
+		//#region src/10-api.js
+		// API 客户端 + hooks + 异步任务管理（8601）
 		const JOBLAI_BASE = "http://127.0.0.1:8601";
-		const e = React.createElement;
-
+		
 		async function api(path, opts) {
-			const r = await fetch(JOBLAI_BASE + path, opts);
-			if (!r.ok) throw new Error("HTTP " + r.status);
-			return r.json();
+		  const r = await fetch(JOBLAI_BASE + path, opts);
+		  if (!r.ok) throw new Error("HTTP " + r.status);
+		  return r.json();
 		}
-
-		function useJson(path, deps) {
-			const [state, setState] = React.useState({ loading: true });
-			React.useEffect(() => {
-				let dead = false;
-				setState({ loading: true });
-				api(path).then(v => { if (!dead) setState({ data: v }); })
-					.catch(err => { if (!dead) setState({ error: String(err.message || err) }); });
-				return () => { dead = true; };
-			}, deps || []);
-			return state;
+		const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+		const patch = (path, body) => api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+		
+		function useJson(path) {
+		  const [state, setState] = React.useState({ loading: true, path });
+		  const [tick, setTick] = React.useState(0);
+		  React.useEffect(() => {
+		    let dead = false;
+		    setState({ loading: true, path });
+		    api(path).then(v => { if (!dead) setState({ data: v, path }); })
+		      .catch(err => { if (!dead) setState({ error: String(err.message || err), path }); });
+		    return () => { dead = true; };
+		  }, [path, tick]);
+		  return { ...state, reload: () => setTick(t => t + 1) };
 		}
-
-		/* ── 面板页签 ── */
-		const TABS = [
-			{ key: "jobs", label: "职位" },
-			{ key: "greet", label: "打招呼" },
-			{ key: "interview", label: "面试" },
-			{ key: "resume", label: "简历" },
-		];
-
+		
+		/* ── 异步任务（collect/enrich/match/draft）模块级单例，多页共享 ── */
+		const TASKS = { collect: "/api/collect", enrich: "/api/enrich", match: "/api/match", draft: "/api/greet-draft" };
+		const taskState = {};   // key → {running, logs, result, error, listeners:Set}
+		function emit(k) { (taskState[k].listeners || []).forEach(fn => fn()); }
+		function startTask(key, body) {
+		  let st = taskState[key];
+		  if (!st) st = taskState[key] = { listeners: new Set() };
+		  if (st.running) return;
+		  st.running = true; st.logs = []; st.error = null; st.result = null;
+		  emit(key);
+		  post(TASKS[key], body || {}).then(() => {
+		    const timer = setInterval(async () => {
+		      try {
+		        const s = await api(TASKS[key] + "/status");
+		        st.logs = (s.logs || []).map(l => "[" + l.step + "] " + l.msg);
+		        if (!s.running) {
+		          clearInterval(timer);
+		          st.running = false; st.result = s.lastResult; st.error = s.error || null;
+		          emit(key);
+		        } else emit(key);
+		      } catch (e) { /* 抖动忽略 */ }
+		    }, 2000);
+		  }).catch(e => { st.running = false; st.error = String(e.message || e); emit(key); });
+		}
+		function useTask(key) {
+		  const [, force] = React.useState(0);
+		  React.useEffect(() => {
+		    if (!taskState[key]) taskState[key] = { listeners: new Set() };
+		    const fn = () => force(x => x + 1);
+		    taskState[key].listeners.add(fn);
+		    return () => taskState[key].listeners.delete(fn);
+		  }, [key]);
+		  return { ...(taskState[key] || {}), start: (body) => startTask(key, body) };
+		}
+		const summarize = {
+		  collect: r => r ? `新增 ${r.new}，更新 ${r.updated}，补全 ${r.enriched ?? 0}` : "",
+		  enrich: r => r ? `检查 ${r.checked}，修复 ${r.fixed}` : "",
+		  match: r => r ? `匹配 ${r.matched} 个（${r.model}）` : "",
+		  draft: r => r ? `生成 ${r.saved} 条文案` : "",
+		};
+		
+		//#endregion
+		
+		//#region src/20-style.js
+		// 样式：DSH 变量锚定 + dock/面板/表格全套
+		(function injectStyle() {
+		  if (document.getElementById("joblai-ui-style")) return;
+		  const el = document.createElement("style");
+		  el.id = "joblai-ui-style";
+		  el.textContent = `
+		/* ── 右侧 dock ── */
+		.jl-dock{position:fixed;top:0;right:0;bottom:0;z-index:9500;display:flex;flex-direction:column;
+		  background:var(--dsw-specific-menu,#17171b);border-left:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));
+		  box-shadow:-8px 0 28px rgba(0,0,0,.35);color:var(--dsw-alias-label-primary,#e8e8ea);font-size:13px}
+		.jl-dock-resize{position:absolute;left:0;top:0;bottom:0;width:6px;cursor:col-resize;z-index:2}
+		.jl-dock-resize:hover,.jl-dock-resize.on{background:rgba(180,85,47,.5)}
+		.jl-dock-head{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.08))}
+		.jl-dock-title{font-weight:700;letter-spacing:.04em;margin-right:auto}
+		.jl-dock-body{flex:1;overflow:auto;padding:10px 12px 16px}
+		/* 把手（收起态） */
+		.jl-handle{position:fixed;right:0;top:42%;z-index:9500;writing-mode:vertical-rl;letter-spacing:.2em;
+		  padding:12px 5px;border-radius:8px 0 0 8px;cursor:pointer;font-size:12px;font-weight:600;
+		  background:#b4552f;color:#fff;box-shadow:-4px 0 14px rgba(0,0,0,.35)}
+		.jl-handle:hover{background:#c96a44}
+		/* ── 页签 ── */
+		.jl-tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.08))}
+		.jl-tab{background:none;border:none;cursor:pointer;font-size:12.5px;padding:8px 12px;color:var(--dsw-alias-label-tertiary,#999);border-bottom:2px solid transparent}
+		.jl-tab:hover{color:var(--dsw-alias-label-secondary,#ccc)}
+		.jl-tab.on{color:var(--dsw-alias-label-primary,#eee);border-bottom-color:#e08a63}
+		/* ── 通用 ── */
+		.jl-btn{background:none;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:7px;
+		  color:var(--dsw-alias-label-secondary,#ccc);cursor:pointer;font-size:12px;padding:4px 10px}
+		.jl-btn:hover:not(:disabled){border-color:#b4552f;color:#e08a63}
+		.jl-btn:disabled{opacity:.45;cursor:default}
+		.jl-btn-accent{background:#b4552f;border-color:#b4552f;color:#fff}
+		.jl-btn-accent:hover:not(:disabled){background:#c96a44;color:#fff}
+		.jl-chip{display:inline-block;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:6px;
+		  padding:1px 8px;font-size:11px;opacity:.92;white-space:nowrap}
+		.jl-chip-accent{border-color:#b4552f66;color:#e08a63}
+		.jl-meta{color:var(--dsw-alias-label-tertiary,#8a8a92);font-size:11px}
+		.jl-link{color:#e08a63;text-decoration:none}
+		.jl-link:hover{text-decoration:underline}
+		.jl-empty{color:var(--dsw-alias-label-tertiary,#8a8a92);padding:14px 2px;font-size:12.5px}
+		.jl-row{display:flex;align-items:baseline;gap:8px;padding:6px 0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06))}
+		.jl-card{border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.08));border-radius:9px;padding:8px 10px;margin:7px 0;line-height:1.6}
+		.jl-fav{cursor:pointer;font-size:15px;color:#5a5a62;user-select:none}
+		.jl-fav.on{color:#e08a63}
+		.jl-score{display:inline-block;min-width:22px;text-align:center;font-weight:700;border-radius:5px;padding:0 4px;font-size:11.5px}
+		.jl-s5{background:#1f5c3f;color:#fff}.jl-s4{background:#b4552f;color:#fff}.jl-s3{background:rgba(255,255,255,.12);color:#ccc}.jl-s2,.jl-s1{background:rgba(255,255,255,.07);color:#999}
+		.jl-ai{color:#e08a63;font-size:11px;font-weight:600;font-family:Consolas,monospace}
+		.jl-input,select.jl-sel{background:rgba(255,255,255,.05);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));
+		  border-radius:7px;color:var(--dsw-alias-label-primary,#eee);font-size:12px;padding:4px 8px;outline:none}
+		.jl-input:focus{border-color:#b4552f88}
+		select.jl-sel option{background:#1e1e24}
+		.jl-taskbar{border:1px solid #b4552f44;border-radius:9px;padding:7px 10px;margin:8px 0;font-size:11.5px}
+		.jl-log{font-family:Consolas,monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a8a92);
+		  white-space:pre-wrap;max-height:110px;overflow:auto;margin-top:5px;line-height:1.55}
+		.jl-status{border:none;background:transparent;color:var(--dsw-alias-label-secondary,#bbb);cursor:pointer;font-size:11.5px;padding:0}
+		.jl-status option{background:#1e1e24}
+		.jl-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+		.jl-sec{font-weight:600;margin:10px 0 4px;font-size:12.5px;color:var(--dsw-alias-label-secondary,#ccc)}
+		.jl-plan{background:rgba(255,255,255,.035);border-radius:8px;padding:8px 10px;margin:6px 0;font-size:12.5px;line-height:1.7;white-space:pre-wrap}
+		.jl-q{margin:8px 0;padding:7px 10px;border-left:2px solid #b4552f66;border-radius:0 8px 8px 0;background:rgba(255,255,255,.03)}
+		.jl-pager{display:flex;gap:8px;align-items:center;justify-content:center;padding:10px 0}
+		.jl-dock ::-webkit-scrollbar{width:8px}
+		.jl-dock ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:4px}
+		`;
+		  document.head.appendChild(el);
+		})();
+		
+		//#endregion
+		
+		//#region src/30-pages.js
+		// 四页签组件（完整交互）
+		const STATUS_LIST = ["新发现", "已打招呼", "已回复", "约面试", "面试中", "已拒", "offer", "不合适"];
+		
+		function TaskBar() {
+		  const tasks = ["collect", "enrich", "match"].map(k => useTask(k));
+		  const active = tasks.find(t => t.running) || tasks.find(t => t.result && !t.summarized);
+		  const item = active && (active.running || active.result || active.error) ? active : null;
+		  if (!item) return null;
+		  const key = tasks.indexOf(item) === 0 ? "collect" : tasks.indexOf(item) === 1 ? "enrich" : "match";
+		  return h("div", { className: "jl-taskbar" },
+		    item.running ? "⏳ 任务进行中…" : item.error ? "❌ " + item.error : "✅ " + summarize[key](item.result),
+		    h("div", { className: "jl-log" }, (item.logs || []).slice(-6).join("\n")));
+		}
+		
 		function JobsPane() {
-			const st = useJson("/api/stats");
-			const list = useJson("/api/jobs?page_size=8&sort=newest&min_score=4");
-			if (st.loading) return e("div", null, "加载中…");
-			if (st.error) return e("div", { style: { color: "var(--dsw-alias-label-danger, #c33)" } },
-				"JobLai 服务不可达（" + st.error + "）——请启动 start.bat");
-			const s = st.data;
-			return e("div", null,
-				e("div", { style: { display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" } },
-					e("span", { className: "jl-chip jl-chip-accent" }, "全部 " + s.total),
-					s.todayNew ? e("span", { className: "jl-chip jl-chip-accent" }, "今日新增 +" + s.todayNew) : null,
-					(s.byStatus || []).slice(0, 4).map(x => e("span", { key: x.status, className: "jl-chip" }, x.status + " " + x.n))),
-				list.loading ? e("div", null, "职位加载中…") : e("div", { className: "jl-list" },
-					(list.data.items || []).map(j => e("div", { key: j.id, className: "jl-row" },
-						e("a", { href: j.url, target: "_blank", rel: "noopener", className: "jl-link" },
-							"[" + j.score + (j.llm_score ? "/" + j.llm_score : "") + "] " + j.title),
-						e("span", { className: "jl-meta" }, (j.company || "").slice(0, 14) + " · " + (j.salary || "") + " · " + (j.city || ""))))),
-				e("div", { style: { marginTop: 8, fontSize: 11, opacity: 0.7 } },
-					"完整管理：", e("a", { href: JOBLAI_BASE, target: "_blank", className: "jl-link" }, "JobLai Web（8601）")));
+		  const [status, setStatus] = React.useState("");
+		  const [city, setCity] = React.useState("");
+		  const [score, setScore] = React.useState("0");
+		  const [q, setQ] = React.useState("");
+		  const [favOnly, setFavOnly] = React.useState(false);
+		  const [page, setPage] = React.useState(1);
+		  const st = useJson("/api/stats");
+		  const cfg = useJson("/api/config");
+		  const p = new URLSearchParams({ page_size: "15", sort: "newest", page: String(page), min_score: score });
+		  if (status) p.set("status", status);
+		  if (city) p.set("city", city);
+		  if (q) p.set("q", q);
+		  if (favOnly) p.set("fav_only", "1");
+		  const list = useJson("/api/jobs?" + p.toString());
+		  const collect = useTask("collect"), enrich = useTask("enrich"), match = useTask("match");
+		  const refreshAll = () => { list.reload(); st.reload(); };
+		  React.useEffect(() => { refreshAll(); }, [collect.result, enrich.result, match.result]);
+		
+		  const onFav = async id => { await patch("/api/jobs/" + id, { favorite: "toggle" }); list.reload(); };
+		  const onStatus = async (id, v) => { await patch("/api/jobs/" + id, { status: v }); refreshAll(); };
+		
+		  return h("div", null,
+		    // 统计
+		    st.loading ? h(Spin) : st.error ? h(Empty, null, "JobLai 不可达：", st.error) :
+		      h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
+		        h(Chip, { accent: true }, "全部 " + st.data.total),
+		        st.data.todayNew ? h(Chip, { accent: true }, "今日 +" + st.data.todayNew) : null,
+		        (st.data.byStatus || []).slice(0, 5).map(x => h(Chip, { key: x.status }, x.status + " " + x.n))),
+		    // 任务按钮
+		    h("div", { style: { display: "flex", gap: 6, margin: "8px 0", flexWrap: "wrap" } },
+		      h(Btn, { kind: "accent", disabled: collect.running, onClick: () => collect.start(), title: "采集一轮（自动补全薪资+JD，2-4分钟）" }, collect.running ? "采集中…" : "采集"),
+		      h(Btn, { disabled: enrich.running, onClick: () => enrich.start({ limit: 20 }) }, enrich.running ? "补全中…" : "补全"),
+		      h(Btn, { disabled: match.running, onClick: () => match.start({ limit: 10 }), title: "LLM 匹配评估" }, match.running ? "匹配中…" : "智能匹配")),
+		    h(TaskBar),
+		    // 筛选
+		    h("div", { style: { display: "flex", gap: 6, margin: "8px 0", flexWrap: "wrap", alignItems: "center" } },
+		      h("input", { className: "jl-input", style: { flex: 1, minWidth: 90 }, placeholder: "搜职位/公司…", value: q,
+		        onChange: e => { setQ(e.target.value); setPage(1); } }),
+		      h("select", { className: "jl-sel", value: status, onChange: e => { setStatus(e.target.value); setPage(1); } },
+		        h("option", { value: "" }, "全部状态"), STATUS_LIST.map(s => h("option", { key: s }, s))),
+		      h("select", { className: "jl-sel", value: city, onChange: e => { setCity(e.target.value); setPage(1); } },
+		        h("option", { value: "" }, "全部城市"), ((cfg.data && cfg.data.cities) || []).map(c => h("option", { key: c }, c))),
+		      h("select", { className: "jl-sel", value: score, onChange: e => { setScore(e.target.value); setPage(1); } },
+		        h("option", { value: "0" }, "全部分"), h("option", { value: "3" }, "≥3"), h("option", { value: "4" }, "≥4"), h("option", { value: "5" }, "=5")),
+		      h("label", { style: { fontSize: 12, display: "flex", gap: 3, alignItems: "center", cursor: "pointer" } },
+		        h("input", { type: "checkbox", checked: favOnly, onChange: e => { setFavOnly(e.target.checked); setPage(1); } }), "★")),
+		    // 列表
+		    list.loading ? h(Spin) : (list.data && list.data.items || []).map(j => h("div", { key: j.id, className: "jl-row" },
+		      h("span", { className: "jl-fav" + (j.favorite ? " on" : ""), onClick: () => onFav(j.id), title: "ID " + j.id }, j.favorite ? "★" : "☆"),
+		      h("span", { className: "jl-score jl-s" + j.score }, j.score),
+		      j.llm_score ? h("span", { className: "jl-ai", title: j.llm_reason || "" }, j.llm_score) : null,
+		      h(Link, { href: j.url, className: "jl-link jl-title" }, j.title),
+		      h("span", { className: "jl-meta", style: { whiteSpace: "nowrap" } }, (j.salary || "") + " " + (j.city || "")),
+		      h("select", { className: "jl-status", value: j.status, onChange: e => onStatus(j.id, e.target.value) },
+		        STATUS_LIST.map(s => h("option", { key: s }, s))))),
+		    // 分页
+		    list.data && list.data.total > 15 ? h("div", { className: "jl-pager" },
+		      h(Btn, { disabled: page <= 1, onClick: () => setPage(page - 1) }, "‹ 上一页"),
+		      h(Meta, null, page + " / " + Math.ceil(list.data.total / 15)),
+		      h(Btn, { disabled: page >= Math.ceil(list.data.total / 15), onClick: () => setPage(page + 1) }, "下一页 ›")) : null);
 		}
-
+		
 		function GreetPane() {
-			const g = useJson("/api/greetings");
-			if (g.loading) return e("div", null, "加载中…");
-			const gs = (g.data || []).slice(0, 5);
-			return e("div", null, gs.length ? gs.map(x => e("div", { key: x.id, className: "jl-card" },
-				e("div", { className: "jl-meta" }, (x.company || "") + " · " + (x.title || "").slice(0, 20)),
-				e("div", null, (x.message || "").slice(0, 90) + "…")))
-				: e("div", { style: { opacity: 0.7 } }, "暂无文案草稿——对管家说「生成文案」或在 Web UI 生成"));
+		  const g = useJson("/api/greetings");
+		  const draft = useTask("draft");
+		  const [copied, setCopied] = React.useState(0);
+		  const copy = t => { navigator.clipboard.writeText(t); setCopied(1); setTimeout(() => setCopied(0), 1500); };
+		  return h("div", null,
+		    h("div", { style: { display: "flex", gap: 6, margin: "4px 0 10px" } },
+		      h(Btn, { kind: "accent", disabled: draft.running, onClick: () => draft.start() }, draft.running ? "生成中…" : "生成文案（收藏岗）"),
+		      h(Link, { href: JOBLAI_BASE }, "去 Web 确认发送 →")),
+		    draft.running || draft.result || draft.error ? h("div", { className: "jl-taskbar" },
+		      draft.running ? "⏳ DSH 生成文案中…" : draft.error ? "❌ " + draft.error : "✅ " + summarize.draft(draft.result),
+		      h("div", { className: "jl-log" }, (draft.logs || []).slice(-6).join("\n"))) : null,
+		    copied ? h(Chip, { accent: true }, "已复制") : null,
+		    g.loading ? h(Spin) : (g.data || []).length ? (g.data || []).map(x => h("div", { key: x.id, className: "jl-card" },
+		      h("div", null, h("b", null, x.company || ""), h(Meta, null, " · " + (x.title || "").slice(0, 22) + " " + (x.salary || ""))),
+		      h("div", { style: { margin: "6px 0" } }, x.message),
+		      h("div", { style: { display: "flex", gap: 6 } },
+		        h(Btn, { onClick: () => copy(x.message) }, "复制"),
+		        x.result && x.result !== "草稿" ? h(Chip, null, x.result) : h(Chip, { accent: true }, "草稿")))) : h(Empty, null, "暂无文案——先收藏★岗位，或点上方生成"));
 		}
-
+		
 		function InterviewPane() {
-			const iv = useJson("/api/interviews");
-			if (iv.loading) return e("div", null, "加载中…");
-			const items = (iv.data || []).slice(0, 6);
-			return e("div", null, items.length ? items.map(x => e("div", { key: x.id, className: "jl-card" },
-				e("div", null, "#" + x.id + " " + (x.company || "") + " · " + (x.title || "").slice(0, 18)),
-				e("div", { className: "jl-meta" }, (x.round || "") + " · " + (x.analysis ? "方案✓" : "待生成"))))
-				: e("div", { style: { opacity: 0.7 } }, "暂无面试记录——对管家说「XX约我面试，帮我准备」"));
+		  const iv = useJson("/api/interviews");
+		  const [openId, setOpenId] = React.useState(0);
+		  const renderPlan = raw => {
+		    let a; try { a = JSON.parse(raw || "null"); } catch { return null; }
+		    if (!a) return h(Empty, null, "尚无 AI 方案");
+		    return h("div", null,
+		      a.intro ? h("div", null, h("div", { className: "jl-sec" }, "🎤 自我介绍"), h("div", { className: "jl-plan" }, a.intro)) : null,
+		      (a.questions || []).length ? h("div", null, h("div", { className: "jl-sec" }, "📋 题组 " + a.questions.length + " 题"),
+		        a.questions.map((q, i) => h("div", { key: i, className: "jl-q" },
+		          h("div", null, h("b", null, i + 1 + ". " + q.question)),
+		          h(Meta, null, "考察：" + (q.focus || "")),
+		          h("div", { className: "jl-plan" }, "建议：" + (q.advice || "").slice(0, 220))))) : null,
+		      (a.risks || []).length ? h("div", null, h("div", { className: "jl-sec" }, "⚠ 风险点"), h("div", { className: "jl-plan" }, a.risks.map(r => "· " + r).join("\n"))) : null,
+		      a.score ? h("div", null, h("div", { className: "jl-sec" }, "📊 复盘 " + a.score + "/10"), h("div", { className: "jl-plan" },
+		        "好：" + (a.good || []).join("；") + "\n差：" + (a.bad || []).join("；") + "\n行动：" + (a.actions || []).join("；"))) : null);
+		  };
+		  return h("div", null,
+		    h("div", { style: { marginBottom: 8 } }, "对管家说「XX约我 X 面，帮我准备」或在 ", h(Link, { href: JOBLAI_BASE }, "Web UI"), " 生成"),
+		    iv.loading ? h(Spin) : (iv.data || []).length ? (iv.data || []).map(x => h("div", { key: x.id, className: "jl-card" },
+		      h("div", { style: { display: "flex", gap: 8, alignItems: "baseline" } },
+		        h("b", null, "#" + x.id + " " + (x.company || "")),
+		        h(Meta, null, (x.round || "") + (x.analysis ? " · 方案✓" : "")),
+		        h("span", { style: { marginLeft: "auto" } }, h(Btn, { onClick: () => setOpenId(openId === x.id ? 0 : x.id) }, openId === x.id ? "收起" : "查看"))),
+		      openId === x.id ? renderPlan(x.analysis) : null)) : h(Empty, null, "暂无面试记录"));
 		}
-
+		
 		function ResumePane() {
-			const r = useJson("/api/resumes");
-			if (r.loading) return e("div", null, "加载中…");
-			const rs = r.data || [];
-			return e("div", null, rs.length ? rs.map(x => e("div", { key: x.id, className: "jl-card" },
-				(x.is_core ? "⭐ " : "") + x.name, e("span", { className: "jl-meta" }, " " + (x.category || ""))))
-				: e("div", { style: { opacity: 0.7 } }, "暂无简历档案"));
+		  const r = useJson("/api/resumes");
+		  const setCore = async id => { await patch("/api/resumes/" + id + "/core"); r.reload(); };
+		  return h("div", null,
+		    h("div", { style: { marginBottom: 8 } }, "简历工坊（访谈生成/导入/打印版）在 ", h(Link, { href: JOBLAI_BASE }, "Web UI"), "，这里管理档案："),
+		    r.loading ? h(Spin) : (r.data || []).length ? (r.data || []).map(x => h("div", { key: x.id, className: "jl-row" },
+		      h("span", { className: "jl-fav" + (x.is_core ? " on" : "") }, x.is_core ? "⭐" : "☆"),
+		      h("span", { className: "jl-title" }, x.name),
+		      h(Meta, null, x.category || ""),
+		      x.is_core ? h(Chip, { accent: true }, "核心") : h(Btn, { onClick: () => setCore(x.id) }, "设核心"))) : h(Empty, null, "暂无简历档案"));
 		}
-
-		/* ── 入口按钮 + 弹层面板 ── */
-		function JobLaiAction(props) {
-			const [open, setOpen] = React.useState(false);
-			const [tab, setTab] = React.useState("jobs");
-			React.useEffect(() => {
-				if (!open) return;
-				const close = (ev) => { if (!ev.target.closest || !ev.target.closest(".joblai-root")) setOpen(false); };
-				document.addEventListener("mousedown", close);
-				return () => document.removeEventListener("mousedown", close);
-			}, [open]);
-			const style = document.getElementById("joblai-ui-style");
-			if (!style) {
-				const el = document.createElement("style");
-				el.id = "joblai-ui-style";
-				el.textContent = `
-.jl-panel{position:fixed;top:52px;right:16px;width:430px;max-height:72vh;overflow:auto;z-index:9999;
-  border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:12px;padding:14px 16px;
-  background:var(--dsw-specific-menu,#1e1e22);box-shadow:0 12px 36px rgba(0,0,0,.4);
-  color:var(--dsw-alias-label-primary,#eee);font-size:13px}
-.jl-chip{display:inline-block;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));
-  border-radius:6px;padding:1px 8px;font-size:11.5px;opacity:.9}
-.jl-chip-accent{border-color:#b4552f66;color:#e08a63}
-.jl-row{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.07))}
-.jl-link{color:#e08a63;text-decoration:none}
-.jl-meta{color:var(--dsw-alias-label-tertiary,#999);font-size:11px}
-.jl-card{border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.07));border-radius:8px;padding:6px 10px;margin:6px 0}
-.jl-tabbtn{background:none;border:none;color:var(--dsw-alias-label-tertiary,#999);cursor:pointer;font-size:12.5px;padding:4px 10px;border-radius:6px}
-.jl-tabbtn.on{color:var(--dsw-alias-label-primary,#eee);background:var(--dsw-alias-surface-l2,rgba(255,255,255,.08))}`;
-				document.head.appendChild(el);
-			}
-			return e("div", { className: "joblai-root", style: { display: "inline-flex" } },
-				e("button", {
-					className: "jl-tabbtn", onClick: () => setOpen(!open),
-					title: "JobLai 求职伴侣",
-				}, "💼 JobLai"),
-				open ? e("div", { className: "jl-panel" },
-					e("div", { style: { display: "flex", gap: 4, marginBottom: 10, borderBottom: "1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.07))", paddingBottom: 8 } },
-						TABS.map(t => e("button", {
-							key: t.key, className: "jl-tabbtn" + (tab === t.key ? " on" : ""),
-							onClick: () => setTab(t.key),
-						}, t.label))),
-					tab === "jobs" ? e(JobsPane) : tab === "greet" ? e(GreetPane)
-						: tab === "interview" ? e(InterviewPane) : e(ResumePane)) : null);
+		
+		//#endregion
+		
+		//#region src/40-dock.js
+		// 右侧 Dock：resize / 隐藏把手 / popout 全屏 + 插件注册
+		const TABS = [
+		  { key: "jobs", label: "职位" },
+		  { key: "greet", label: "打招呼" },
+		  { key: "interview", label: "面试" },
+		  { key: "resume", label: "简历" },
+		];
+		const LS = { width: "jl.width", open: "jl.open", tab: "jl.tab" };
+		const ls = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+		
+		function JobLaiEntry() {
+		  const [open, setOpen] = React.useState(ls(LS.open, "0") === "1");
+		  const [tab, setTab] = React.useState(ls(LS.tab, "jobs"));
+		  const [width, setWidth] = React.useState(Number(ls(LS.width, "420")) || 420);
+		  const [dragging, setDragging] = React.useState(false);
+		
+		  React.useEffect(() => { try { localStorage.setItem(LS.open, open ? "1" : "0"); } catch {} }, [open]);
+		  React.useEffect(() => { try { localStorage.setItem(LS.tab, tab); } catch {} }, [tab]);
+		
+		  const startDrag = down => {
+		    down.preventDefault();
+		    setDragging(true);
+		    const move = ev => { setWidth(Math.max(320, Math.min(760, window.innerWidth - ev.clientX))); };
+		    const up = () => {
+		      setDragging(false);
+		      try { localStorage.setItem(LS.width, String(Math.max(320, Math.min(760, window.innerWidth - ev.clientX)))); } catch {}
+		      document.removeEventListener("mousemove", move);
+		      document.removeEventListener("mouseup", up);
+		    };
+		    document.addEventListener("mousemove", move);
+		    document.addEventListener("mouseup", up);
+		  };
+		
+		  const popout = () => window.open(JOBLAI_BASE, "_blank", "width=1200,height=850");
+		
+		  if (!open) return h("div", { className: "jl-handle", onClick: () => setOpen(true), title: "展开 JobLai" }, "JobLai");
+		
+		  return h("div", { className: "jl-dock", style: { width: width + "px" } },
+		    h("div", { className: "jl-dock-resize" + (dragging ? " on" : ""), onMouseDown: startDrag, title: "拖拽调整宽度" }),
+		    h("div", { className: "jl-dock-head" },
+		      h("span", { className: "jl-dock-title" }, "💼 JobLai"),
+		      h("button", { className: "jl-btn", onClick: popout, title: "独立窗口打开完整版" }, "⤢ 全屏"),
+		      h("button", { className: "jl-btn", onClick: () => setOpen(false), title: "收起" }, "»")),
+		    h("div", { className: "jl-tabs" },
+		      TABS.map(t => h("button", {
+		        key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),
+		      }, t.label))),
+		    h("div", { className: "jl-dock-body" },
+		      h(ErrBoundary, { key: tab },
+		        tab === "jobs" ? h(JobsPane) : tab === "greet" ? h(GreetPane)
+		          : tab === "interview" ? h(InterviewPane) : h(ResumePane))));
 		}
-
-		const inject = ["slots"];
+		
+		const inject$ = ["slots"];
 		function apply(ctx) {
-			ctx.slots.inject("conversation.session.header.actions", () =>
-				ctx.slots.register({
-					name: "conversation.session.header.actions",
-					id: "joblai-entry",
-					order: 90,
-				}, JobLaiAction));
+		  ctx.slots.inject("conversation.session.header.actions", () =>
+		    ctx.slots.register({
+		      name: "conversation.session.header.actions",
+		      id: "joblai-entry",
+		      order: 90,
+		    }, JobLaiEntry));
 		}
 		exports.apply = apply;
-		exports.inject = inject;
+		exports.inject = inject$;
+		
+		//#endregion
+		
 		return module.exports;
 	}
 });
