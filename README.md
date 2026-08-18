@@ -82,3 +82,14 @@ job-server (手) ── SQLite ── scripts/daily.mjs (计划任务)
 ## License
 
 MIT
+
+## DSH 对话驱动（脑手双向）
+
+装上 skill 后，直接在 DSH Web UI（3080）对话式操作 JobLai：
+
+```powershell
+# 安装（把仓库内 skill 链接/复制到 DSH 的用户技能目录）
+xcopy /E /I skills\joblai "%USERPROFILE%\.agents\skills\joblai"
+```
+
+然后对 DSH 说：「JobLai 今天有什么新职位」「跑一轮采集」「收藏的岗位匹配一下」「大黄鹅约我面试了帮我准备一面」——agent 会自己调 skill 命令并总结结果。打招呼**发送**永远留给 Web UI 人工确认。
