@@ -268,7 +268,7 @@ async function sendGreets(dryRun){
 
 /* ============ 任务通用（采集/补全/文案/匹配/发送/面试） ============ */
 const TASK_META = {
-  '/api/collect': { hint: '将打开 Chrome 采集 Boss 职位（1-2 分钟）', summarize: r => `新增 ${r?.new}，更新 ${r?.updated}` },
+  '/api/collect': { hint: '将打开 Chrome 采集 Boss 职位，采集完自动开详情页补全真实薪资+JD（约 2-4 分钟）', summarize: r => `新增 ${r?.new}，更新 ${r?.updated}，薪资补全 ${r?.enriched ?? 0}` },
   '/api/enrich': { hint: '将打开 Chrome 逐个开详情页取真实薪资+JD（每个 2-4s）', summarize: r => `检查 ${r?.checked ?? 0}，修复 ${r?.fixed ?? 0}` },
   '/api/greet-draft': { hint: '收藏★岗位交给 DSH 模型生成定制文案（1-3 分钟）', summarize: r => `${r?.saved ?? 0} 条文案已生成（${r?.model ?? ''}）` },
   '/api/greet-send': { hint: '', summarize: r => r?.dryRun ? `彩排完成：链路正常 ${r?.ok} 条` : `发送成功 ${r?.ok}，跳过 ${r?.skip}` },
@@ -283,18 +283,19 @@ async function runTask(endpoint, label, body = {}){
   if (!r.ok) { toast(r.error || '启动失败'); return; }
   $('#collectBox').classList.add('show');
   document.querySelectorAll('header button').forEach(b=>b.disabled=true);
+  let cur = { endpoint, label, meta };
   $('#taskTitle').textContent = label + '进行中…';
   $('#collectSummary').textContent = '';
   const timer = setInterval(async () => {
-    const s = await (await fetch(endpoint + '/status')).json();
+    const s = await (await fetch(cur.endpoint + '/status')).json();
     $('#collectLog').textContent = (s.logs||[]).map(l=>`[${l.step}] ${l.msg}`).join('\n');
     $('#collectLog').scrollTop = 1e9;
     if (!s.running) {
       clearInterval(timer);
       document.querySelectorAll('header button').forEach(b=>b.disabled=false);
-      $('#taskTitle').textContent = label + '完成';
-      $('#collectSummary').textContent = s.error ? `失败：${s.error}` : meta.summarize(s.lastResult);
-      toast(s.error ? label + '失败' : label + '完成');
+      $('#taskTitle').textContent = cur.label + '完成';
+      $('#collectSummary').textContent = s.error ? `失败：${s.error}` : cur.meta.summarize(s.lastResult);
+      toast(s.error ? cur.label + '失败' : cur.label + '完成');
       refreshAll();
     }
   }, 2000);

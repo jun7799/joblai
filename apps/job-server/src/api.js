@@ -52,7 +52,7 @@ export function createApi({ config, store }) {
       const ok = store.updateStatus(Number(p.id), status, notes);
       return ok ? { ok: true } : { ok: false, error: 'not found' };
     },
-    'GET /api/collect/status': async () => ({ ...collectState, logs: collectState.logs.slice(-30) }),
+    'GET /api/collect/status': async () => ({ ...collectState, logs: collectState.logs.slice(-60) }),
     'POST /api/collect': async () => startTask(collectState, '采集', onLog => runCollect({ config, store, onLog: (step, msg) => onLog({ step, msg }) })),
     'GET /api/enrich/status': async () => ({ ...enrichState, logs: enrichState.logs.slice(-40) }),
     'POST /api/enrich': async (q, p, body) => startTask(enrichState, '补全', onLog => runEnrich({

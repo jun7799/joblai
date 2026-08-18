@@ -4,6 +4,7 @@
  * config: { cdp: { base }, search: { keywords: [], cities: [] } }
  */
 import { scoreJob, parseTags } from './score.js';
+import { runEnrich } from './enrich.mjs';
 
 const EXTRACT_JOBS_JS = `(() => {
   const cards = document.querySelectorAll('.job-card-box');
@@ -131,6 +132,18 @@ export async function runCollect({ config, store, onLog = () => {} }) {
 
     try { await cdpFetch(base, `/close?target=${targetId}`); } catch {}
     store.logEvent('collect_done', { keyword, ...stats });
+  }
+
+  // ── 采集即补全（参照 boss-hunter auto-daily 一条龙：列表页薪资被安全字体加密，收尾立即开详情页拿真实值+JD）──
+  const needFix = store.db.prepare(
+    "SELECT COUNT(*) n FROM jobs WHERE first_seen_at IS NOT NULL AND status = '新发现' AND salary_min IS NULL"
+  ).get().n;
+  if (needFix > 0) {
+    onLog('info', `检测到 ${needFix} 个岗位薪资为加密乱码，开详情页补全真实薪资 + JD（约 ${Math.min(needFix, 25)} 个，每个 2-4s）…`);
+    const fixed = await runEnrich({ config, store, limit: Math.min(needFix, 25), onLog });
+    stats.enriched = fixed.fixed;
+  } else {
+    stats.enriched = 0;
   }
   return stats;
 }
