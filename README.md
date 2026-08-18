@@ -93,3 +93,23 @@ xcopy /E /I skills\joblai "%USERPROFILE%\.agents\skills\joblai"
 ```
 
 然后对 DSH 说：「JobLai 今天有什么新职位」「跑一轮采集」「收藏的岗位匹配一下」「大黄鹅约我面试了帮我准备一面」——agent 会自己调 skill 命令并总结结果。打招呼**发送**永远留给 Web UI 人工确认。
+
+## DSH 对话优先模式（推荐入口）
+
+安装 preset + skill 后，**日常以 DSH 为主界面**：
+
+```powershell
+# 安装 preset（求职管家 agent 人设）
+xcopy /E /I presets\joblai "%USERPROFILE%\.dsh\.agent-presets\joblai"
+# 安装 skill（v2 全功能 CLI）
+xcopy /E /I skills\joblai "%USERPROFILE%\.agents\skills\joblai"
+```
+
+DSH Web UI（3080）→ 新建会话选 **「JobLai · 求职管家」**，然后对话即操作：
+
+- 「给我一份今日求职简报」→ 自动查库，表格呈现高分新职位 + 下一步建议
+- 「收藏 #3009，然后匹配一下」→ 收藏 + 触发 LLM 匹配
+- 「富途约我二面了」→ 找到岗位 → 生成面试准备方案
+- 「这周求职情况如何」→ 漏斗 + 转化分析
+
+**8601 Web UI 保留两块必图形界面的操作**：打招呼发送确认（安全红线，绝不代发）、简历工坊（长表单）。其余 90% 操作在 DSH 对话完成。

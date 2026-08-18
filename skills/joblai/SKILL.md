@@ -1,42 +1,38 @@
 ---
 name: joblai
-description: JobLai 求职伴侣控制台：查职位库统计/最新职位、触发采集/详情补全/智能匹配/生成打招呼文案/面试准备。当用户提到求职、职位、Boss直聘、打招呼、面试准备、投递、JobLai 时使用此 skill。
-version: 1.0.0
+description: JobLai 求职伴侣控制台（v2 全功能）：职位库统计/查询/收藏/状态流转、采集、智能匹配、打招呼文案、面试准备与复盘、简历档案、漏斗。当用户提到求职、职位、Boss直聘、打招呼、投递、面试、简历、JobLai 时使用此 skill。
+version: 2.0.0
 ---
 
-# JobLai 求职伴侣
+# JobLai 求职伴侣 skill（v2）
 
-JobLai 是本机运行的求职管理系统（Web UI: http://127.0.0.1:8601，job-server API）。
-本 skill 让你在对话中直接查询与驱动 JobLai。
+JobLai 是本机求职管理系统（Web UI: http://127.0.0.1:8601）。本 skill 覆盖除「发送确认」外的全部操作。
 
-## 使用前提
+## 前提
 
-- JobLai 服务在运行（若未运行，提示用户双击 `D:\求职\求职助手\start.bat`，然后停止）
-- 采集/补全/发送类操作还需要用户 Chrome 已开远程调试并登录 Boss 直聘
+- JobLai 在运行（未运行时提示用户双击 `D:\求职\求职助手\start.bat` 后停止）
+- 采集/补全需 Chrome 开远程调试并登录 Boss；风控红线：采集 ≤2 次/天
 
-## 命令（node 运行 scripts/cli.mjs，在后台执行注意长任务）
+## 命令速查（node 运行 scripts/cli.mjs）
 
-| 命令 | 作用 | 输出 |
-|---|---|---|
-| `node cli.mjs stats` | 职位库统计 | 总数/今日新增/各状态分布 |
-| `node cli.mjs jobs [条数] [--min-score N] [--fav]` | 最新职位 | 列表（ID/分数/AI分/职位/公司/薪资/城市） |
-| `node cli.mjs collect` | 触发一轮采集（异步） | started + 提示稍后用 stats 查看 |
-| `node cli.mjs enrich` | 触发详情补全（异步，修薪资+JD） | started |
-| `node cli.mjs match` | 触发 LLM 智能匹配（异步） | started |
-| `node cli.mjs draft` | 对收藏岗位生成打招呼文案（异步） | started + 提示去 Web UI 查看 |
-| `node cli.mjs interview <岗位ID> [轮次]` | 生成面试准备方案（异步） | started |
-| `node cli.mjs greetings` | 查看已生成的打招呼文案 | 文案列表 |
+**查询类（立即返回）**：`stats`｜`jobs [n] [--min-score N] [--fav] [--status S]`｜`greetings`｜`send-quota`｜`interviews`｜`interview-show <记录ID>`｜`funnel [天数]`｜`resumes`
 
-## 对话示例
+**操作类（立即返回）**：`fav <岗位ID>`｜`status <岗位ID> <新状态>`｜`resume-core <简历ID>`
 
-- 「JobLai 今天有什么新职位」→ `node cli.mjs jobs 20` 后总结高分的
-- 「跑一轮采集」→ `node cli.mjs collect`，告知约 1-2 分钟后可用 stats 查看
-- 「收藏的岗位帮我匹配一下」→ `node cli.mjs match`
-- 「大黄鹅约我面试了，帮我准备一面」→ 先 `node cli.mjs jobs 30` 找到岗位 ID，再 `node cli.mjs interview <ID> 一面`，完成后从 interviews 表读方案（Web UI 查看）
-- 「现在投递情况怎么样」→ `node cli.mjs stats` 总结漏斗
+**异步任务类（启动后 1-4 分钟完成，提醒用户稍后查询或看 Web UI）**：
+`collect`（采集+自动补全薪资JD）｜`match`（LLM匹配）｜`draft`（生成文案）｜`interview <岗位ID> [轮次]`（面试准备）｜`review <记录ID>`（面试复盘）
 
-## 注意
+## 典型对话流
 
-- collect/enrich/match/draft/interview 都是**异步任务**，启动后需 1-3 分钟完成；用对应 status 接口或让用户看 Web UI 进度
-- 打招呼**发送**必须由用户在 Web UI 人工确认，本 skill 不代发（风控红线）
-- 所有数据在本机 SQLite，不涉及隐私外传
+- **每日简报**「今天有什么新职位」→ `stats` + `jobs 15 --min-score 4` → 表格呈现 + 建议下一步
+- **相中岗位**「帮我收藏前两个，然后匹配一下」→ `fav <id>` ×2 → `match` → 稍后 `jobs --fav` 看 AI 分
+- **准备打招呼**「给收藏的生成文案」→ `draft` → 完成后 `greetings` 展示 → **提醒：发送需在 Web UI 勾选确认**（绝不代发）
+- **约面试了**「XX 公司约我二面」→ `jobs 30` 找 ID → `interview <id> 二面` → 完成后 `interview-show` 给出方案要点
+- **面完了**「复盘一下」→ 用户在 Web UI 粘贴记录（或告知记录ID已填）→ `review <id>`
+- **周复盘**「这周求职情况如何」→ `funnel 7` + `stats` → 转化分析 + 建议
+
+## 铁律
+
+- 打招呼**发送**只能由用户在 Web UI 人工确认，本 skill 不代发
+- 异步任务完成前不要反复触发同一命令
+- 岗位ID从 jobs 命令输出获取，不要凭空猜测
