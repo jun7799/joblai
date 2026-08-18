@@ -1,0 +1,37 @@
+{
+  "search": {
+    "keywords": [
+      "AI产品经理"
+    ],
+    "cities": [
+      "广州",
+      "深圳"
+    ],
+    "note": "关键词与城市可自由增删；城市须为 Boss 搜索页顶部已有的城市标签"
+  },
+  "cdp": {
+    "base": "http://127.0.0.1:3456",
+    "note": "CDP proxy 地址。JobLai 会自动拉起内置 proxy；如已有同类 proxy 在跑会直接复用"
+  },
+  "database": {
+    "path": "data/joblai.db"
+  },
+  "greet": {
+    "daily_limit": 20,
+    "interval_sec": [
+      8,
+      15
+    ],
+    "note": "打招呼每天上限与随机间隔秒数——防风控，请勿调高"
+  },
+  "score_rules": null,
+  "_score_rules_note": "置 null 用默认规则；高级用户可覆盖 apps/job-server/src/jobs/score.js 中 DEFAULT_RULES 同构的 JSON",
+  "resume": {
+    "path": "resumes/my-resume.md",
+    "note": "核心简历md，文案/匹配/面试的基准（相对项目根或绝对路径）"
+  },
+  "dsh": {
+    "base": "http://127.0.0.1:3080",
+    "note": "DeepSeek Harness（脑）——LLM 环节经它执行，未启动时 LLM 功能降级"
+  }
+}

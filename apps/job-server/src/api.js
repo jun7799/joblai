@@ -1,0 +1,161 @@
+/**
+ * JobLai API — 零依赖原生 http 路由（挂到 index.js 的 server 上）
+ * REST + 采集任务（单例锁 + 轮询进度）
+ */
+import { runCollect, probeCdp } from './jobs/collect.mjs';
+import { runEnrich } from './jobs/enrich.mjs';
+import { runGreetDraft } from './jobs/greet-draft.mjs';
+import { runGreetSend, sentToday } from './jobs/greet-send.mjs';
+import { runInterviewPrep, runInterviewReview } from './jobs/interview.mjs';
+import { runMatch } from './jobs/match.mjs';
+import { DshClient } from './dsh/client.js';
+
+export function createApi({ config, store }) {
+  const collectState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+  const enrichState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+  const draftState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+  const sendState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+  const matchState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+  const ivState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+
+  function startTask(state, label, fn) {
+    if (state.running) return { ok: false, error: label + '进行中' };
+    state.running = true; state.logs = []; state.error = null; state.lastResult = null;
+    state.startedAt = new Date().toISOString(); state.finishedAt = null;
+    fn(msg => state.logs.push({ t: new Date().toISOString(), ...msg }))
+      .then(r => { state.lastResult = r; })
+      .catch(e => { state.error = e.message; state.logs.push({ t: new Date().toISOString(), step: 'error', msg: e.message }); })
+      .finally(() => { state.running = false; state.finishedAt = new Date().toISOString(); });
+    return { ok: true, started: true };
+  }
+
+  const routes = {
+    'GET /api/health': async () => ({ ok: true, jobs: store.total() }),
+    'GET /api/config': async () => ({ cities: config.search?.cities ?? [], keywords: config.search?.keywords ?? [] }),
+    'GET /api/stats': async () => ({ total: store.total(), byStatus: store.stats(), todayNew: store.todayNew() }),
+    'GET /api/cdp-status': async () => probeCdp(config.cdp?.base || 'http://127.0.0.1:3456'),
+    'GET /api/jobs': async (q) => store.listJobs({
+      status: q.get('status') || '', city: q.get('city') || '',
+      minScore: q.get('min_score') || 0, q: q.get('q') || '',
+      page: q.get('page') || 1, pageSize: q.get('page_size') || 50,
+      favOnly: q.get('fav_only') || 0, sort: q.get('sort') || 'newest',
+    }),
+    'GET /api/jobs/:id': async (q, p) => store.stmts.getJob.get(Number(p.id)) ?? null,
+    'PATCH /api/jobs/:id': async (q, p, body) => {
+      const { status, notes, favorite } = body ?? {};
+      if (favorite === 'toggle') {
+        const fav = store.toggleFavorite(Number(p.id));
+        return fav === null ? { ok: false, error: 'not found' } : { ok: true, favorite: fav };
+      }
+      const ok = store.updateStatus(Number(p.id), status, notes);
+      return ok ? { ok: true } : { ok: false, error: 'not found' };
+    },
+    'GET /api/collect/status': async () => ({ ...collectState, logs: collectState.logs.slice(-30) }),
+    'POST /api/collect': async () => startTask(collectState, '采集', onLog => runCollect({ config, store, onLog: (step, msg) => onLog({ step, msg }) })),
+    'GET /api/enrich/status': async () => ({ ...enrichState, logs: enrichState.logs.slice(-40) }),
+    'POST /api/enrich': async (q, p, body) => startTask(enrichState, '补全', onLog => runEnrich({
+      config, store, limit: body?.limit ?? 20, onLog: (step, msg) => onLog({ step, msg }),
+    })),
+    'GET /api/dsh-status': async () => new DshClient(config.dsh?.base).health(),
+    'GET /api/greetings': async () => store.db.prepare(`
+      SELECT g.id, g.message, g.sent_at, g.result, j.title, j.company, j.city, j.salary
+      FROM greetings g LEFT JOIN jobs j ON j.id = g.job_id
+      WHERE g.message != ''
+      ORDER BY g.id DESC LIMIT 20
+    `).all(),
+    'GET /api/greet-draft/status': async () => ({ ...draftState, logs: draftState.logs.slice(-40) }),
+    'POST /api/greet-draft': async (q, p, body) => startTask(draftState, '文案生成', onLog => runGreetDraft({
+      config, store, ids: body?.ids ?? [], limit: body?.limit ?? 10, onLog: (step, msg) => onLog({ step, msg }),
+    })),
+
+    // ── M2 发送 ──
+    'GET /api/greet-send/status': async () => ({ ...sendState, logs: sendState.logs.slice(-50), quota: { used: sentToday(store), limit: Number(config.greet?.daily_limit) || 20 } }),
+    'POST /api/greet-send': async (q, p, body) => startTask(sendState, '发送', onLog => runGreetSend({
+      config, store, ids: body?.ids ?? [], dryRun: !!body?.dry_run, onLog: (step, msg) => onLog({ step, msg }),
+    })),
+
+    // ── M3 智能匹配 ──
+    'GET /api/match/status': async () => ({ ...matchState, logs: matchState.logs.slice(-40) }),
+    'POST /api/match': async (q, p, body) => startTask(matchState, '智能匹配', onLog => runMatch({
+      config, store, ids: body?.ids ?? [], limit: body?.limit ?? 10, onLog: (step, msg) => onLog({ step, msg }),
+    })),
+
+    // ── M3 面试 ──
+    'GET /api/interviews': async () => store.db.prepare(`
+      SELECT i.*, j.title, j.company, j.salary FROM interviews i LEFT JOIN jobs j ON j.id = i.job_id
+      ORDER BY i.id DESC LIMIT 50
+    `).all(),
+    'GET /api/interviews/:id': async (q, p) => store.db.prepare('SELECT i.*, j.title, j.company FROM interviews i LEFT JOIN jobs j ON j.id = i.job_id WHERE i.id = ?').get(Number(p.id)) ?? null,
+    'POST /api/interviews': async (q, p, body) => {
+      const { job_id, round, interviewer, transcript } = body ?? {};
+      if (!job_id) return { error: 'job_id 必填' };
+      const r = store.db.prepare('INSERT INTO interviews (job_id, round, interviewer, transcript, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(Number(job_id), round || '一面', interviewer || '', transcript || '', new Date().toISOString());
+      return { ok: true, id: Number(r.lastInsertRowid) };
+    },
+    'PATCH /api/interviews/:id': async (q, p, body) => {
+      const { transcript, follow_up } = body ?? {};
+      const r = store.db.prepare('UPDATE interviews SET transcript = COALESCE(?, transcript), follow_up = COALESCE(?, follow_up) WHERE id = ?')
+        .run(transcript ?? null, follow_up ?? null, Number(p.id));
+      return r.changes ? { ok: true } : { ok: false, error: 'not found' };
+    },
+    'GET /api/interview-task/status': async () => ({ ...ivState, logs: ivState.logs.slice(-40) }),
+    'POST /api/interview-prep': async (q, p, body) => startTask(ivState, '面试准备', onLog => runInterviewPrep({
+      config, store, jobId: body?.job_id, round: body?.round || '一面', onLog: (step, msg) => onLog({ step, msg }),
+    })),
+    'POST /api/interview-review': async (q, p, body) => startTask(ivState, '面试复盘', onLog => runInterviewReview({
+      config, store, interviewId: body?.interview_id, onLog: (step, msg) => onLog({ step, msg }),
+    })),
+
+    // ── M4 漏斗 ──
+    'GET /api/funnel': async () => {
+      const days = Number(q.get('days') || 30);
+      const since = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+      const daily = store.db.prepare(`
+        SELECT substr(first_seen_at, 1, 10) d, COUNT(*) n FROM jobs
+        WHERE first_seen_at >= ? GROUP BY d ORDER BY d
+      `).all(since + 'T');
+      const greeted = store.db.prepare(`
+        SELECT substr(sent_at, 1, 10) d, COUNT(*) n FROM greetings
+        WHERE sent_at >= ? AND result != '草稿' GROUP BY d ORDER BY d
+      `).all(since + 'T');
+      const byStatus = store.stats();
+      return { daily, greeted, byStatus, total: store.total() };
+    },
+    'GET /api/setup-check': async () => {
+      const checks = [];
+      checks.push({ item: 'Chrome CDP', ok: (await probeCdp(config.cdp?.base || 'http://127.0.0.1:3456')).ok });
+      checks.push({ item: 'DSH（LLM）', ok: (await new DshClient(config.dsh?.base).health()).ok });
+      const fs = await import('node:fs');
+      const rp = config.resume?.path;
+      checks.push({ item: '核心简历', ok: !!rp && fs.existsSync(rp), hint: rp || 'config.resume.path 未配置' });
+      checks.push({ item: '数据库', ok: store.total() > 0, hint: store.total() + ' 条职位（0 条时先「采集一轮」）' });
+      return checks;
+    },
+  };
+
+  return async function handle(req, res, url, body) {
+    const key = `${req.method} ${url.pathname}`;
+    // 动态路由 :id
+    let handler = routes[key];
+    let params = {};
+    if (!handler) {
+      for (const [k, fn] of Object.entries(routes)) {
+        const mk = k.replace(/:[^/]+/g, '([^/]+)');
+        if (k.includes(':')) {
+          const m = key.match(new RegExp('^' + mk.replace(/\//g, '\\/') + '$'));
+          if (m) { handler = fn; const names = (k.match(/:[^/]+/g) || []).map(s => s.slice(1)); names.forEach((n, i) => params[n] = m[i + 1]); break; }
+        }
+      }
+    }
+    if (!handler) { res.writeHead(404, jsonH); res.end(JSON.stringify({ error: 'not found', key })); return; }
+    try {
+      const result = await handler(url.searchParams, params, body);
+      res.writeHead(200, jsonH); res.end(JSON.stringify(result ?? {}));
+    } catch (e) {
+      res.writeHead(400, jsonH); res.end(JSON.stringify({ error: e.message }));
+    }
+  };
+}
+
+const jsonH = { 'Content-Type': 'application/json; charset=utf-8' };

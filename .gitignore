@@ -1,0 +1,7 @@
+# JobLai
+node_modules/
+data/*.db
+data/*.db-*
+config.json
+*.log
+.DS_Store

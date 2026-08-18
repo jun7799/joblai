@@ -1,0 +1,68 @@
+/**
+ * JobLai 智能匹配（M3）— LLM 版匹配打分（规则分的升级，两者并存：规则分管粗筛，LLM 分管精选）
+ * 简历 vs JD → 匹配度 1-5 + 三条理由 + 一条风险提示，写回 jobs.llm_score / llm_reason
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DshClient } from '../dsh/client.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '../../../..');
+
+export async function runMatch({ config, store, onLog = () => {}, ids = [], limit = 10 } = {}) {
+  const dsh = new DshClient(config.dsh?.base);
+  const health = await dsh.health();
+  if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
+  onLog('info', `DSH 就绪：${health.model}`);
+
+  // 旧库无 llm_score 列时补列（先于查询）
+  try { store.db.exec('ALTER TABLE jobs ADD COLUMN llm_score INTEGER'); } catch {}
+  try { store.db.exec("ALTER TABLE jobs ADD COLUMN llm_reason TEXT DEFAULT ''"); } catch {}
+
+  // 候选：指定 id，否则取分数≥4 或收藏、且无 llm_score 的「新发现」岗位
+  let jobs;
+  if (ids.length) {
+    jobs = ids.map(id => store.stmts.getJob.get(Number(id))).filter(Boolean);
+  } else {
+    jobs = store.db.prepare(`
+      SELECT * FROM jobs WHERE status = '新发现' AND llm_score IS NULL
+        AND (score >= 4 OR favorite = 1)
+      ORDER BY favorite DESC, score DESC, first_seen_at DESC LIMIT ?
+    `).all(Number(limit) || 10);
+  }
+  if (!jobs.length) { onLog('info', '没有待匹配岗位'); return { matched: 0 }; }
+
+  const p = config.resume?.path ? path.resolve(ROOT, config.resume.path) : null;
+  const resume = p && fs.existsSync(p) ? fs.readFileSync(p, 'utf-8').slice(0, 3500) : '';
+  if (!resume) throw new Error('未配置核心简历（config.resume.path）');
+
+  const prompt = `你是猎头顾问。候选人简历：
+${resume}
+
+对以下职位逐一做匹配评估。只输出 JSON 数组：
+[{"job_id": 123, "llm_score": 1-5整数, "reason": "匹配理由（引用双方关键词，60字内）", "risk": "最大风险/差距点（30字内）"}]
+评分锚点：5=经历直接对口可秒答JD要求｜4=核心能力对口有1处差距｜3=方向相关但需补齐明显短板｜2-1=方向不符。
+
+职位清单：
+${JSON.stringify(jobs.map(j => ({ job_id: j.id, 职位: j.title, 公司: j.company, 薪资: j.salary, JD: (j.jd_detail || '').slice(0, 900) })), null, 1)}`;
+
+  onLog('llm', `匹配 ${jobs.length} 个岗位…`);
+  const raw = await dsh.ask(prompt, { title: 'JobLai 智能匹配', waitMs: 180000 });
+  const m = raw.match(/\[[\s\S]*\]/);
+  if (!m) throw new Error('LLM 未返回 JSON。前 200 字：' + raw.slice(0, 200));
+  let results;
+  try { results = JSON.parse(m[0]); } catch (e) { throw new Error('JSON 解析失败: ' + e.message); }
+
+  const upd = store.db.prepare('UPDATE jobs SET llm_score = ?, llm_reason = ? WHERE id = ?');
+  let matched = 0;
+  for (const r of results) {
+    if (!r?.job_id || !jobs.find(j => j.id === r.job_id)) continue;
+    upd.run(Math.max(1, Math.min(5, parseInt(r.llm_score) || 3)), `匹配：${r.reason || ''}｜风险：${r.risk || ''}`.slice(0, 500), r.job_id);
+    matched++;
+    const j = jobs.find(x => x.id === r.job_id);
+    onLog('match', `[${r.llm_score}] ${j.company} · ${j.title.slice(0, 18)}：${(r.reason || '').slice(0, 50)}`);
+  }
+  store.logEvent('llm_match', { matched });
+  return { matched, model: health.model };
+}

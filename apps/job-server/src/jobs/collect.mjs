@@ -1,0 +1,136 @@
+/**
+ * JobLai 采集器 — 收编自 boss-job-hunter/auto-daily.mjs 的浏览器采集流程
+ * 依赖：CDP Proxy（src/cdp-proxy.mjs，或已在运行的同类 proxy）
+ * config: { cdp: { base }, search: { keywords: [], cities: [] } }
+ */
+import { scoreJob, parseTags } from './score.js';
+
+const EXTRACT_JOBS_JS = `(() => {
+  const cards = document.querySelectorAll('.job-card-box');
+  const results = [];
+  for(const card of cards) {
+    const title = card.querySelector('.job-name')?.innerText?.trim() || '';
+    const salary = card.querySelector('.job-salary')?.innerText?.trim() || '';
+    const tags = Array.from(card.querySelectorAll('.tag-list li')).map(li => li.innerText.trim()).join('|');
+    const company = card.querySelector('.company-name a, [class*=company-name] a')?.innerText?.trim()
+                 || card.querySelector('.boss-name')?.innerText?.trim() || '';
+    const url = card.querySelector('.job-name')?.href || '';
+    let area = '';
+    const areaEls = card.querySelectorAll('[class*=area], [class*=location]');
+    for(const el of areaEls) { if(el.innerText.match(/^[\\u4e00-\\u9fa5]{2,4}·/)) { area = el.innerText.trim().split('·')[0]; break; } }
+    if (title && url) results.push({title, salary, tags, company, url, area});
+  }
+  return JSON.stringify(results);
+})()`;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function cdpFetch(base, url, opts = {}) {
+  const res = await fetch(url.startsWith('http') ? url : base + url, { ...opts, signal: AbortSignal.timeout(opts.timeout || 15000) });
+  return res.json();
+}
+
+/** 探测 CDP proxy 可用性；不可用返回 { ok:false, hint } */
+export async function probeCdp(base) {
+  try {
+    const r = await fetch(base + '/targets', { signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return { ok: false, hint: `proxy HTTP ${r.status}` };
+    const v = await r.json();
+    return { ok: true, tabs: Array.isArray(v) ? v.length : 0 };
+  } catch (e) {
+    return { ok: false, hint: e.message + '（检查：Chrome 已开远程调试？CDP proxy 已启动？）' };
+  }
+}
+
+/**
+ * 执行一轮采集。onLog(step, msg) 用于进度上报。
+ * 返回 { new, updated, byCity } —— 按 url upsert，不重复入库
+ */
+export async function runCollect({ config, store, onLog = () => {} }) {
+  const base = config.cdp?.base || 'http://127.0.0.1:3456';
+  const keywords = config.search?.keywords?.length ? config.search.keywords : ['AI产品经理'];
+  const cities = config.search?.cities?.length ? config.search.cities : ['广州', '深圳'];
+  const stats = { new: 0, updated: 0, byCity: {} };
+
+  const probe = await probeCdp(base);
+  if (!probe.ok) throw new Error('CDP proxy 不可用: ' + probe.hint);
+  onLog('info', `CDP proxy OK（${probe.tabs} 个 tab）`);
+
+  for (const keyword of keywords) {
+    onLog('browse', `打开搜索页: ${keyword}`);
+    const newTab = await cdpFetch(base, `/new?url=${encodeURIComponent(`https://www.zhipin.com/web/geek/job?query=${encodeURIComponent(keyword)}&ka=header-jobs`)}`);
+    const targetId = newTab.targetId;
+    if (!targetId) throw new Error('/new 未返回 targetId: ' + JSON.stringify(newTab).slice(0, 120));
+    await sleep(3000);
+    store.logEvent('collect_start', { keyword, cities });
+
+    for (const city of cities) {
+      onLog('browse', `切换城市: ${city}`);
+      try {
+        const click = await cdpFetch(base, `/eval?target=${targetId}`, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain' },
+          body: `(() => { const spans = document.querySelectorAll('span.text-content'); for(const s of spans) { if(s.innerText.includes('${city}')) { s.click(); return 'clicked: ' + s.innerText; } } return 'not found'; })()`,
+        });
+        if (String(click.value).includes('not found')) { onLog('warn', `${city} 标签未找到，跳过`); continue; }
+      } catch (e) { onLog('error', `切换 ${city} 失败: ${e.message}`); continue; }
+
+      await sleep(3000);
+      onLog('browse', `${city} 滚动加载…`);
+      for (let i = 0; i < 5; i++) {
+        await cdpFetch(base, `/scroll?target=${targetId}&y=800&direction=down`, { timeout: 5000 }).catch(() => {});
+        await sleep(1000);
+      }
+
+      try {
+        const extract = await cdpFetch(base, `/eval?target=${targetId}`, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: EXTRACT_JOBS_JS,
+        });
+        if (extract.error) throw new Error('proxy: ' + JSON.stringify(extract.error).slice(0, 120));
+        const rawJobs = JSON.parse(extract.value);
+        let n = 0;
+        for (const raw of rawJobs) {
+          if (!raw.url) continue;
+          const existed = store.stmts.getJobByUrl.get(raw.url);
+          const { exp, edu } = parseTags(raw.tags);
+          const s = scoreJob(raw, config.score_rules);
+          if (!existed) {
+            store.upsertJob({
+              url: raw.url, title: raw.title, company: raw.company, city: raw.area || city,
+              salary: raw.salary, salary_min: s.salary_min, salary_max: s.salary_max,
+              exp, edu, tags: raw.tags, score: s.score, score_reason: s.score_reason,
+            });
+            stats.new++;
+          } else {
+            // 列表页薪资可能被 Boss 安全字体加密成乱码——不覆盖已验证的旧薪资；
+            // 已打招呼等状态也绝不回退
+            const salaryGarbled = s.salary_min == null;
+            store.db.prepare(`
+              UPDATE jobs SET title=@title, tags=@tags, exp=@exp, edu=@edu, score=@score, score_reason=@reason,
+                last_seen_at=@now,
+                salary = CASE WHEN @salaryGarbled THEN salary ELSE @salary END,
+                salary_min = CASE WHEN @salaryGarbled THEN salary_min ELSE @smin END,
+                salary_max = CASE WHEN @salaryGarbled THEN salary_max ELSE @smax END
+              WHERE id=@id
+            `).run({
+              title: raw.title, tags: raw.tags, exp, edu, score: s.score, reason: s.score_reason,
+              now: new Date().toISOString(), salaryGarbled: salaryGarbled ? 1 : 0,
+              salary: raw.salary, smin: s.salary_min, smax: s.salary_max, id: existed.id,
+            });
+            stats.updated++;
+          }
+          n++;
+        }
+        stats.byCity[city] = (stats.byCity[city] || 0) + n;
+        onLog('extract', `${city} 提取 ${n} 条`);
+      } catch (e) {
+        onLog('error', `${city} 提取失败: ${e.message} ← ${String(e.stack || '').split(String.fromCharCode(10)).slice(1, 3).join(' <= ')}`);
+      }
+
+      await sleep(2000 + Math.random() * 3000); // 防风控随机间隔
+    }
+
+    try { await cdpFetch(base, `/close?target=${targetId}`); } catch {}
+    store.logEvent('collect_done', { keyword, ...stats });
+  }
+  return stats;
+}
