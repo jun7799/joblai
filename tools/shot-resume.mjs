@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const dir = 'D:/求职/求职助手/data/resumes';
+const f = fs.readdirSync(dir).filter(x => x.endsWith('.html')).map(x => path.join(dir, x)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+console.log('文件:', path.basename(f));
+const url = encodeURI('file:///' + f.split(path.sep).join('/'));
+const tab = await (await fetch('http://localhost:3456/new?url=' + url)).json();
+await new Promise(r => setTimeout(r, 2000));
+const res = await fetch('http://localhost:3456/screenshot?target=' + tab.targetId);
+const buf = Buffer.from(await res.arrayBuffer());
+fs.writeFileSync('C:/Users/44162/AppData/Local/Temp/rv_final.png', buf);
+console.log('截图:', buf.length, 'bytes PNG:', buf[0] === 0x89);
+await fetch('http://localhost:3456/close?target=' + tab.targetId);

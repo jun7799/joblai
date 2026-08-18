@@ -119,6 +119,26 @@ textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
   <div class="risk">⚠ 自动化操作有账号风控风险：采集 ≤2 次/天、打招呼有每日上限与随机间隔，请勿绕过。</div>
 </div>
 
+<details class="box" id="resumeBox">
+  <summary>📄 简历工坊 <span style="font-weight:400;color:var(--ink-3);font-size:12px">（档案 / 导入 / 访谈生成 / 标记核心）</span></summary>
+  <div id="resumeList" style="margin-top:8px"></div>
+  <div class="greet-tools">
+    <button class="sm" onclick="toggleRvForm('rvImport')">📥 导入已有简历（粘贴 md）</button>
+    <button class="sm primary" onclick="toggleRvForm('rvGen')">✨ 访谈式生成新简历</button>
+  </div>
+  <div id="rvImport" style="display:none;margin-top:8px">
+    <input id="rvImpName" placeholder="简历名称（如：AI产品经理版）" style="width:240px">
+    <textarea class="wide" id="rvImpContent" placeholder="粘贴简历 Markdown 全文"></textarea>
+    <button class="sm" onclick="importResume()">存档</button>
+  </div>
+  <div id="rvGen" style="display:none;margin-top:8px">
+    <div style="font-size:12px;color:var(--ink-3);margin-bottom:6px">填写越全生成越好；「旧简历」和「目标JD」两项可选但强烈推荐。生成约 2-4 分钟（两步：正文 + 打印版排版）。</div>
+    <input id="rvName" placeholder="简历名称（如：投大黄鹅定制版）" style="width:240px;margin-bottom:6px">
+    <div id="rvQuestions"></div>
+    <button class="sm primary" style="margin-top:8px" onclick="generateResume()">开始生成</button>
+  </div>
+</details>
+
 <details class="box" id="greetBox">
   <summary>📨 打招呼文案与发送 <span id="greetQuota" style="font-weight:400;color:var(--ink-3);font-size:12px"></span></summary>
   <div class="greet-tools">
@@ -280,6 +300,58 @@ async function runTask(endpoint, label, body = {}){
   }, 2000);
 }
 
+/* ============ 简历工坊 ============ */
+let RV_QUESTIONS = [];
+async function loadResumes(){
+  const rs = await (await fetch('/api/resumes')).json();
+  $('#resumeList').innerHTML = rs.length ? rs.map(r=>`
+    <div class="greet-item"><div class="greet-head">
+      ${r.is_core ? '⭐' : '☆'} <b>${esc(r.name)}</b>
+      <span class="iv-tag">${esc(r.category||'')}</span>
+      <span style="font-size:11.5px;color:var(--ink-3)">${fmtDate(r.created_at)}</span>
+      <span class="spacer"></span>
+      <button class="sm" onclick="dlResume(${r.id},'md')">md</button>
+      <button class="sm" onclick="dlResume(${r.id},'html')">html</button>
+      ${r.is_core ? '<span class="iv-tag" style="color:var(--accent)">核心简历</span>' : `<button class="sm" onclick="setCore(${r.id})">设为核心</button>`}
+    </div></div>`).join('') : '<div style="color:var(--ink-3);padding:6px 0">暂无简历档案——导入或生成一份</div>';
+}
+async function loadRvQuestions(){
+  RV_QUESTIONS = await (await fetch('/api/resume-questions')).json();
+  $('#rvQuestions').innerHTML = RV_QUESTIONS.map((x,i)=>`
+    <div style="margin-top:8px">
+      <div style="font-size:12.5px;color:var(--ink-2)">${i+1}. ${esc(x.q)}</div>
+      <textarea class="wide" id="rvq-${x.key}" style="min-height:${['experience','achievements','projects','target_jd','base_resume'].includes(x.key)?110:54}px"></textarea>
+    </div>`).join('');
+}
+function toggleRvForm(id){
+  const el = $('#'+id);
+  el.style.display = el.style.display === 'none' ? '' : 'none';
+  if (id === 'rvGen' && !RV_QUESTIONS.length) loadRvQuestions();
+}
+async function importResume(){
+  const r = await (await fetch('/api/resumes/import', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: $('#rvImpName').value, content: $('#rvImpContent').value }) })).json();
+  if (r.ok) { toast('已存档 #' + r.id + ' ' + r.name); loadResumes(); } else toast(r.error);
+}
+async function generateResume(){
+  const answers = {};
+  RV_QUESTIONS.forEach(x => { const v = $('#rvq-'+x.key)?.value?.trim(); if (v) answers[x.key] = v; });
+  if (Object.keys(answers).length < 3) { toast('至少填写 3 项（建议：定位/经历/成果）'); return; }
+  await runTask('/api/resume-generate', '简历生成', { answers, name: $('#rvName').value });
+}
+async function setCore(id){
+  const r = await (await fetch('/api/resumes/'+id+'/core', { method:'PATCH' })).json();
+  if (r.ok) { toast('已设为核心简历（文案/匹配/面试将基于它）'); loadResumes(); loadSetup(); } else toast(r.error);
+}
+async function dlResume(id, fmt){
+  const r = await (await fetch(`/api/resumes/${id}/file?format=${fmt}`)).json();
+  if (r.error) { toast(r.error); return; }
+  const blob = new Blob([r.content], { type: fmt === 'html' ? 'text/html' : 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `resume_${id}.${fmt}`;
+  a.click();
+}
+
 /* ============ 面试 ============ */
 async function loadInterviews(){
   const ivs = await (await fetch('/api/interviews')).json();
@@ -370,7 +442,7 @@ async function loadCities(){
   const c = await (await fetch('/api/config')).json();
   $('#fCity').innerHTML = '<option value="">全部城市</option>' + (c.cities||[]).map(x=>`<option>${x}</option>`).join('');
 }
-function refreshAll(){ load(); loadStats(); loadGreetings(); loadInterviews(); loadFunnel(); }
+function refreshAll(){ load(); loadStats(); loadGreetings(); loadInterviews(); loadFunnel(); loadResumes(); }
 loadCities(); loadSetup(); refreshAll();
 </script>
 </body>

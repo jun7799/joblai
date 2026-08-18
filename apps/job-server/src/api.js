@@ -8,6 +8,7 @@ import { runGreetDraft } from './jobs/greet-draft.mjs';
 import { runGreetSend, sentToday } from './jobs/greet-send.mjs';
 import { runInterviewPrep, runInterviewReview } from './jobs/interview.mjs';
 import { runMatch } from './jobs/match.mjs';
+import { runResumeGenerate, importResume, setCoreResume, INTERVIEW_QUESTIONS } from './jobs/resume.mjs';
 import { DshClient } from './dsh/client.js';
 
 export function createApi({ config, store }) {
@@ -17,6 +18,7 @@ export function createApi({ config, store }) {
   const sendState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
   const matchState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
   const ivState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+  const resumeState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
 
   function startTask(state, label, fn) {
     if (state.running) return { ok: false, error: label + '进行中' };
@@ -122,6 +124,34 @@ export function createApi({ config, store }) {
       const byStatus = store.stats();
       return { daily, greeted, byStatus, total: store.total() };
     },
+    // ── M5 简历工坊 ──
+    'GET /api/resumes': async () => {
+      try { store.db.exec('ALTER TABLE resumes ADD COLUMN html_path TEXT DEFAULT \'\''); } catch {}
+      return store.db.prepare('SELECT * FROM resumes ORDER BY is_core DESC, id DESC LIMIT 50').all();
+    },
+    'GET /api/resume-questions': async () => INTERVIEW_QUESTIONS,
+    'GET /api/resumes/:id/file': async (q, p) => {
+      const row = store.db.prepare('SELECT * FROM resumes WHERE id = ?').get(Number(p.id));
+      if (!row) return { error: 'not found' };
+      const fmt = q.get('format') === 'html' && row.html_path ? 'html' : 'md';
+      const fp = fmt === 'html' ? row.html_path : row.path;
+      const fs = await import('node:fs');
+      if (!fp || !fs.existsSync(fp)) return { error: 'file missing' };
+      return { id: row.id, format: fmt, content: fs.readFileSync(fp, 'utf-8') };
+    },
+    'POST /api/resumes/import': async (q, p, body) => {
+      try { return { ok: true, ...importResume({ store, name: body?.name, content: body?.content }) }; }
+      catch (e) { return { ok: false, error: e.message }; }
+    },
+    'PATCH /api/resumes/:id/core': async (q, p) => {
+      try { return setCoreResume({ store, id: p.id }); }
+      catch (e) { return { ok: false, error: e.message }; }
+    },
+    'GET /api/resume-generate/status': async () => ({ ...resumeState, logs: resumeState.logs.slice(-40) }),
+    'POST /api/resume-generate': async (q, p, body) => startTask(resumeState, '简历生成', onLog => runResumeGenerate({
+      config, store, answers: body?.answers ?? {}, name: body?.name, onLog: (step, msg) => onLog({ step, msg }),
+    })),
+
     'GET /api/setup-check': async () => {
       const checks = [];
       checks.push({ item: 'Chrome CDP', ok: (await probeCdp(config.cdp?.base || 'http://127.0.0.1:3456')).ok });
