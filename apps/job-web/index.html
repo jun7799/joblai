@@ -240,7 +240,7 @@ async function sendGreets(dryRun){
   const ids = selectedIds();
   if (!ids.length) { toast('先勾选要发送的文案'); return; }
   const msg = dryRun
-    ? `彩排 ${ids.length} 条：会真实打开职位页、点沟通、验证并输入文案，但【不点发送】。确认？`
+    ? `彩排 ${ids.length} 条：真实打开职位页、点沟通、验证并输入文案，但【不点发送】。\n注意：点「沟通」本身就会与对方建立会话（Boss 机制）——同一岗位彩排一次即可。确认？`
     : `⚠ 真实发送 ${ids.length} 条打招呼（走你登录的 Boss 账号）。\n- 已自动验证对象（不匹配不发）\n- 有账号风控风险，请自行把控\n确认发送？`;
   if (!confirm(msg)) return;
   await runTask('/api/greet-send', dryRun ? '彩排' : '发送', { ids, dry_run: dryRun });

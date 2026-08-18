@@ -45,6 +45,7 @@ export async function runGreetSend({ config, store, onLog = () => {}, ids = [], 
   const batch = ids.slice(0, quota).map(id => drafts.get(id)).filter(Boolean);
   if (!batch.length) throw new Error('所选 id 无可发送草稿（需 result=草稿 且有文案）');
   onLog('info', `本批发送 ${batch.length} 条${dryRun ? '（dryRun 彩排：不点发送）' : ''}，今日额度剩 ${quota - batch.length}/${limit}`);
+  if (dryRun) onLog('info', '注意：点「沟通」本身会与对方建立会话（Boss 机制），彩排非零副作用——同一岗位彩排一次即可');
 
   let ok = 0, skip = 0;
   for (const g of batch) {
@@ -57,36 +58,76 @@ export async function runGreetSend({ config, store, onLog = () => {}, ids = [], 
       const tid = tab.targetId;
       await sleep(4500);
 
-      // 2. 点沟通
-      const click = await evalJS(base, tid, `(() => { const btn = document.querySelector('.btn-startchat'); if(!btn) return JSON.stringify({err:'no btn', url:location.href}); btn.click(); return JSON.stringify({btnText:btn.innerText}); })()`);
-      if (click.err) { onLog('skip', '  无沟通按钮（职位可能已关闭）'); skip++; await cdpFetch(base, `/close?target=${tid}`).catch(() => {}); continue; }
-      await sleep(6000);
+      // 2. 点沟通 — 双模式（2026-08 Boss 改版后）：
+      //    「立即沟通」(新会话) → 详情页弹 startchat-dialog
+      //    「继续沟通」(已有会话) → 跳转 /web/geek/chat 页（旧结构 .chat-input/.friend-content）
+      const BTN_JS = `(() => { const btn = document.querySelector('.btn-startchat'); if(!btn) return JSON.stringify({err:'no btn'}); return JSON.stringify({text: btn.innerText.replace(/\\s+/g,'')}); })()`;
+      const btn = await evalJS(base, tid, BTN_JS);
+      if (btn.err) { onLog('skip', '  无沟通按钮（职位可能已关闭）'); skip++; await cdpFetch(base, `/close?target=${tid}`).catch(() => {}); continue; }
+      const isResume = (btn.text || '').includes('继续');
+      const CLICK_JS = `(() => { document.querySelector('.btn-startchat').click(); return 'clicked'; })()`;
+      await evalJS(base, tid, CLICK_JS).catch(() => {});
+      await sleep(isResume ? 6000 : 4000);
 
-      // 3. 验证选中对话 + 输入文案
-      const act = await evalJS(base, tid, `(async () => {
-        const sel = document.querySelector('.friend-content.selected');
-        let selTxt = 'none';
-        if (sel) { let p = sel; while (p && !p.classList.contains('friend-content-warp')) p = p.parentElement; selTxt = p ? p.innerText.replace(/\\s+/g,' ').slice(0,70) : sel.innerText.replace(/\\s+/g,' ').slice(0,70); }
-        const input = document.querySelector('.chat-input');
-        if (!input) return JSON.stringify({err:'no input', selected:selTxt});
-        if (!selTxt.includes(${JSON.stringify(kw)})) return JSON.stringify({mismatch:true, selected:selTxt});
-        input.focus(); await new Promise(r=>setTimeout(r,200));
-        document.execCommand('insertText', false, ${JSON.stringify(g.message)});
-        await new Promise(r=>setTimeout(r,400));
-        return JSON.stringify({ok:true, selected:selTxt, len:input.innerText.length});
-      })()`);
+      let act;
+      if (isResume) {
+        // ── 模式B：chat 页（跳转后）——旧版验证+输入逻辑 ──
+        act = await evalJS(base, tid, `(async () => {
+          const sel = document.querySelector('.friend-content.selected');
+          let selTxt = 'none';
+          if (sel) { let p = sel; while (p && !p.classList.contains('friend-content-warp')) p = p.parentElement; selTxt = p ? p.innerText.replace(/\\s+/g,' ').slice(0,70) : sel.innerText.replace(/\\s+/g,' ').slice(0,70); }
+          const input = document.querySelector('.chat-input');
+          if (!input) return JSON.stringify({err:'no input on chat page', selected:selTxt, url:location.href.slice(0,60)});
+          if (!selTxt.includes(${JSON.stringify(kw)})) return JSON.stringify({mismatch:true, selected:selTxt});
+          input.focus(); await new Promise(r=>setTimeout(r,200));
+          document.execCommand('insertText', false, ${JSON.stringify(g.message)});
+          await new Promise(r=>setTimeout(r,400));
+          return JSON.stringify({ok:true, selected:selTxt, len:input.innerText.length, mode:'chat'});
+        })()`);
+      } else {
+        // ── 模式A：startchat-dialog 弹窗（textarea 受控组件：原生赋值 + input 事件）──
+        const HAS_DLG_JS = `(() => !!document.querySelector('.dialog-container.startchat-dialog, .startchat-dialog'))()`;
+        const dialogUp = async () => { try { return (await evalJS(base, tid, HAS_DLG_JS)) === true; } catch { return false; } };
+        if (!(await dialogUp())) {
+          await evalJS(base, tid, CLICK_JS).catch(() => {});   // 二次点击
+          await sleep(3000);
+        }
+        if (!(await dialogUp())) {
+          act = { err: 'no dialog（弹窗未出现，可能被风控/需登录）' };
+        } else {
+          act = await evalJS(base, tid, `(async () => {
+            const dlg = document.querySelector('.dialog-container.startchat-dialog') || document.querySelector('.startchat-dialog');
+            if (!dlg) return JSON.stringify({err:'no dialog'});
+            const who = (dlg.querySelector('.boss-info') || dlg.querySelector('.dialog-title') || dlg).innerText.replace(/\\s+/g,' ').slice(0,60);
+            if (!who.includes(${JSON.stringify(kw)})) return JSON.stringify({mismatch:true, selected:who});
+            const ta = dlg.querySelector('textarea.input-area') || dlg.querySelector('textarea');
+            if (!ta) return JSON.stringify({err:'no textarea', selected:who});
+            ta.focus();
+            ta.value = ${JSON.stringify(g.message)};
+            ta.dispatchEvent(new Event('input', {bubbles:true}));
+            await new Promise(r=>setTimeout(r,500));
+            const sendBtn = dlg.querySelector('.send-message');
+            const ready = sendBtn && !sendBtn.classList.contains('disable');
+            return JSON.stringify({ok:true, selected:who, len:ta.value.length, sendReady:ready, mode:'dialog'});
+          })()`);
+        }
+      }
       if (!act.ok) {
-        onLog('skip', `  验证未通过（${act.mismatch ? '选中对话与公司不匹配' : act.err}）——不发送`);
+        onLog('skip', `  验证未通过（${act.mismatch ? '弹窗对象与公司不匹配：' + (act.selected||'') : act.err}）——不发送`);
         skip++; await cdpFetch(base, `/close?target=${tid}`).catch(() => {}); continue;
       }
+      if (act.mode === 'dialog' && act.sendReady === false) onLog('warn', '  发送按钮未激活（文案可能未注入成功），仍尝试');
       await sleep(900);
 
-      // 4. 发送（dryRun 跳过）
+      // 4. 发送（dryRun 跳过；chat 页=.btn-send / dialog=.send-message）
       if (dryRun) {
-        onLog('dry', `  [彩排] 已输入未发送（输入框 ${act.len} 字，选中：${act.selected.slice(0, 30)}）`);
+        onLog('dry', `  [彩排·${act.mode === 'chat' ? 'chat页' : '弹窗'}] 已输入未发送（${act.len} 字，对象：${String(act.selected).slice(0, 30)}）`);
         ok++;
       } else {
-        const send = await evalJS(base, tid, `(() => { const btn = document.querySelector('.btn-send'); if(!btn) return JSON.stringify({err:'no send btn'}); if(btn.classList.contains('disabled')||btn.disabled) return JSON.stringify({err:'disabled'}); btn.click(); return JSON.stringify({sent:true}); })()`);
+        const sendJs = act.mode === 'chat'
+          ? `(() => { const btn = document.querySelector('.btn-send'); if(!btn) return JSON.stringify({err:'no send btn'}); if(btn.classList.contains('disabled')||btn.disabled) return JSON.stringify({err:'disabled'}); btn.click(); return JSON.stringify({sent:true}); })()`
+          : `(() => { const dlg = document.querySelector('.dialog-container.startchat-dialog') || document.querySelector('.startchat-dialog'); if(!dlg) return JSON.stringify({err:'no dialog'}); const btn = dlg.querySelector('.send-message'); if(!btn) return JSON.stringify({err:'no send btn'}); if(btn.classList.contains('disable')) return JSON.stringify({err:'disabled'}); btn.click(); return JSON.stringify({sent:true}); })()`;
+        const send = await evalJS(base, tid, sendJs);
         if (send.sent) {
           ok++;
           const now = new Date().toISOString();
