@@ -56,6 +56,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
+  // CORS：允许 DSH Web UI（3080）内嵌插件跨域访问 API
+  res.setHeader('Access-Control-Allow-Origin', 'http://127.0.0.1:3080');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
   if (url.pathname.startsWith('/api/')) {
     let body = null;
     if (req.method === 'PATCH' || req.method === 'POST') {

@@ -1,0 +1,25 @@
+{
+  "name": "@joblai/dsh-ui",
+  "description": "JobLai 求职伴侣 DSH UI 插件——JD列表/打招呼/面试/简历 融入 DSH Web UI",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "react": "^18.2.0"
+  },
+  "license": "MIT"
+}
