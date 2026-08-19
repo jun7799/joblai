@@ -9,7 +9,7 @@ function WizardPane({ onDone }) {
   if (ob.error) return h(Empty, null, "JobLai 不可达：", ob.error);
   const S = ob.data.steps;
 
-  const stepMeta = [[1, "工作目录"], [2, "创建简历"], [3, "求职目标"], [4, "试抓取"]];
+  const stepMeta = [[1, "工作目录"], [2, "求职目标"], [3, "创建简历"], [4, "试抓取"]];
   return h("div", null,
     // 步骤条
     h("div", { style: { display: "flex", gap: 4, margin: "2px 0 12px" } },
@@ -20,15 +20,15 @@ function WizardPane({ onDone }) {
       }, (S[n]?.done ? "✓" : n) + " " + t))),
     step === 0 ? h(WzWelcome, { ob: ob.data, start: () => setStep(ob.data.steps[1].done ? (ob.data.steps[2].done ? (ob.data.steps[3].done ? 4 : 3) : 2) : 1) })
       : step === 1 ? h(WzDir, { ob: ob.data, next: () => { ob.reload(); setStep(2); } })
-      : step === 2 ? h(WzResume, { ob: ob.data, next: () => { ob.reload(); setStep(3); } })
-      : step === 3 ? h(WzGoal, { ob: ob.data, goal, next: () => { ob.reload(); setStep(4); } })
+      : step === 2 ? h(WzGoal, { ob: ob.data, goal, next: () => { ob.reload(); setStep(3); } })
+      : step === 3 ? h(WzResume, { ob: ob.data, next: () => { ob.reload(); setStep(4); } })
       : h(WzCollect, { ob: ob.data, done: onDone }));
 }
 
 function WzWelcome({ ob, start }) {
   return h("div", null,
     h("div", { style: { fontSize: 15, fontWeight: 700, margin: "10px 0 6px" } }, "👋 欢迎使用 JobLai 求职伴侣"),
-    h("div", { className: "jl-plan" }, "4 步完成初始化（约 10 分钟），之后每天只需要看简报、挑岗位、发招呼：\n1️⃣ 选择求职工作目录\n2️⃣ 创建你的简历（可上传 Word/PDF，AI 协作优化）\n3️⃣ 和 AI 确定求职目标与策略\n4️⃣ 抓第一批 JD 并自动匹配打分"),
+    h("div", { className: "jl-plan" }, "4 步完成初始化（约 10 分钟），之后每天只需要看简报、挑岗位、发招呼：\n1️⃣ 选择求职工作目录\n2️⃣ 和 AI 确定求职目标与策略（生成求职策略卡）\n3️⃣ 创建简历（围绕定位优化，可上传 Word/PDF）\n4️⃣ 抓第一批 JD 并自动匹配打分"),
     h("div", { style: { display: "flex", gap: 8, marginTop: 14 } },
       h(Btn, { kind: "accent", onClick: start }, ob.done ? "重新查看引导" : "开始 →"),
       h(Btn, { onClick: async () => { await post("/api/onboarding/skip"); location.reload(); } }, "跳过，我自己摸索")));
@@ -82,15 +82,17 @@ function WzResume({ ob, next }) {
     if (r.ok) { await patch("/api/resumes/" + r.id + "/core"); setMsg("✅ 已存档并设为核心"); setTimeout(next, 800); }
   };
   const goDsh = async () => {
-    const r = await post("/api/dsh-launch", { task: "resume", context: (ob.goal?.form?.positions ? "目标岗位：" + ob.goal.form.positions : "") });
+    const c = ob.goal?.strategyCard;
+    const ctx = c ? ("求职定位：" + c.positioning + "；目标岗位：" + (ob.goal.form?.positions || "") + "；薪资锚：" + (c.salaryAnchor || "") + "；简历风险点（协作时重点解决）：" + (c.resumeRisks || []).join("、")) : "";
+    const r = await post("/api/dsh-launch", { task: "resume", context: ctx });
     setMsg(r.ok ? r.hint : "❌ " + r.error);
     if (r.ok) window.open(r.url, "_blank");
   };
 
-  if (ob.steps[2].done) return h("div", null, h("div", { className: "jl-sec" }, "② 创建简历"), h("div", { className: "jl-plan" }, "✅ 已有核心简历。想优化它？在 DSH 对话里找管家继续协作。"), h(Btn, { onClick: next }, "下一步 →"));
+  if (ob.steps[3].done) return h("div", null, h("div", { className: "jl-sec" }, "③ 创建简历（围绕你的定位）"), h("div", { className: "jl-plan" }, "✅ 已有核心简历。想优化它？在 DSH 对话里找管家继续协作。"), h(Btn, { onClick: next }, "下一步 →"));
 
   return h("div", null,
-    h("div", { className: "jl-sec" }, "② 创建简历"),
+    h("div", { className: "jl-sec" }, "③ 创建简历（围绕你的定位）"),
     mode === 0 ? h("div", null,
       h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(1) }, "📄 ", h("b", null, "我已有简历"), h("div", { className: "jl-meta" }, "Word / PDF / 旧版 md——上传解析后存档，再到 DSH 里让 AI 给优化意见")),
       h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(3) }, "💬 ", h("b", null, "从零开始（推荐，在 DSH 对话里完成）"), h("div", { className: "jl-meta" }, "AI 逐题访谈 → 初稿 → 协作优化 → 自动存档")),
@@ -123,13 +125,13 @@ function WzGoal({ ob, goal, next }) {
     }, 3000);
   };
   if (card) return h("div", null,
-    h("div", { className: "jl-sec" }, "③ 求职策略卡"),
+    h("div", { className: "jl-sec" }, "② 求职策略卡"),
     h("div", { className: "jl-plan" }, "🎯 定位：", h("b", null, card.positioning), "\n🔑 搜索关键词：", (card.keywords || []).join("、"), "\n📍 城市：", (card.cities || []).join("、"), "｜💰 ", card.salaryAnchor || "",
       "\n\n📋 投递策略：\n" + (card.strategy || []).map(x => "· " + x).join("\n"), "\n⚠ 简历风险：\n" + (card.resumeRisks || []).map(x => "· " + x).join("\n")),
     h(Meta, null, "关键词已自动填入采集配置。想深聊定位？"),
     h("div", null, h(Btn, { kind: "accent", style: { marginTop: 10 }, onClick: async () => { const r = await post("/api/dsh-launch", { task: "goal", context: "定位：" + card.positioning }); if (r.ok) window.open(r.url, "_blank"); } }, "和管家深聊定位"), " ", h(Btn, { onClick: next }, "下一步 →")));
   return h("div", null,
-    h("div", { className: "jl-sec" }, "③ 求职目标与定位"),
+    h("div", { className: "jl-sec" }, "② 求职目标与定位"),
     h("div", { className: "jl-plan" }, "回答 4 个问题，AI 结合你的简历生成「求职策略卡」，并自动配置采集关键词。"),
     h("label", { style: fL }, "目标岗位（必填，如：AI产品经理/HR数字化方向）", h("input", { className: "jl-input", style: { width: "100%" }, value: form.positions, onChange: set("positions") })),
     h("label", { style: fL }, "期望城市（如：广州、深圳）", h("input", { className: "jl-input", style: { width: "100%" }, value: form.cities, onChange: set("cities") })),

@@ -31,8 +31,8 @@ export function onboardingState({ config, store }) {
     goal: ob.goal || null,                    // {positions, cities, salary, highlights, strategyCard}
     steps: {
       1: { done: !!ob.workspace, title: '选择工作目录' },
-      2: { done: hasCore, title: '创建简历' },
-      3: { done: !!(ob.goal && ob.goal.strategyCard), title: '确定求职目标' },
+      2: { done: !!(ob.goal && ob.goal.strategyCard), title: '确定求职目标' },
+      3: { done: hasCore, title: '创建简历' },
       4: { done: !!ob.goal?.firstCollectDone, title: '试抓取与匹配' },
     },
     done: !!(ob.workspace && hasCore && ob.goal?.strategyCard && ob.goal?.firstCollectDone),
