@@ -86,7 +86,7 @@ ${JSON.stringify(jobs.map(j => ({ job_id: j.id, 职位: j.title, 公司: j.compa
     upd.run(score, `匹配：${r.reason || ''}｜风险：${r.risk || ''}`.slice(0, 500), r.job_id);
     matched++;
     const j = jobs.find(x => x.id === r.job_id);
-    onLog('match', `[${r.llm_score}] ${j.company} · ${j.title.slice(0, 18)}：${(r.reason || '').slice(0, 50)}`);
+    onLog('match', `(${matched}/${jobs.length}) [${r.llm_score}] ${j.company} · ${j.title.slice(0, 18)}：${(r.reason || '').slice(0, 50)}`);
   }
   store.logEvent('llm_match', { matched });
   return matched;

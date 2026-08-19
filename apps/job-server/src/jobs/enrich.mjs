@@ -50,8 +50,11 @@ export async function runEnrich({ config, store, onLog = () => {}, limit = 20 } 
   const minSalaryK = Number(config.search?.min_salary_k) || 0;
   if (minSalaryK > 0) onLog('info', `策略：真实薪资下限 ${minSalaryK}K，低于则自动标「不合适」`);
   let fixed = 0, checked = 0, filtered = 0;
+  const total = candidates.length;
+  onLog('info', `进度（当前/总数）将在每行日志前显示，如 (10/${total})`);
 
   for (const job of candidates) {
+    const idx = checked + 1;   // 正在处理第 idx 个（进度语义：正在抓第 idx/total）
     try {
       const tab = await cdpFetch(base, `/new?url=${encodeURIComponent(job.url)}`);
       const targetId = tab.targetId;
@@ -64,7 +67,7 @@ export async function runEnrich({ config, store, onLog = () => {}, limit = 20 } 
       if (r.error) throw new Error('proxy: ' + JSON.stringify(r.error).slice(0, 80));
       const d = JSON.parse(r.value);
       checked++;
-      if (!d.salary && !d.detail) { onLog('warn', `${job.title.slice(0, 20)} 详情页提取为空，跳过`); continue; }
+      if (!d.salary && !d.detail) { onLog('warn', `(${idx}/${total}) ${job.title.slice(0, 20)} 详情页提取为空，跳过`); continue; }
       const lo = parseSalaryMin(d.salary), hi = (() => { const m = (d.salary || '').match(/(\d+)\s*-\s*(\d+)K/); const h = m ? parseInt(m[2]) : null; return h && h <= 200 ? h : null; })();
       store.db.prepare(`
         UPDATE jobs SET title = ?, company = CASE WHEN company = '' THEN ? ELSE company END,
@@ -77,11 +80,11 @@ export async function runEnrich({ config, store, onLog = () => {}, limit = 20 } 
         store.db.prepare("UPDATE jobs SET status = '不合适', notes = ? WHERE id = ? AND status = '新发现'")
           .run(`薪资 ${d.salary} 低于设定下限 ${minSalaryK}K（自动过滤）`, job.id);
         filtered++;
-        onLog('fix', `  ↓ ${d.salary} 低于下限 ${minSalaryK}K，已标「不合适」`);
+        onLog('fix', `(${idx}/${total}) ↓ ${d.salary} 低于下限 ${minSalaryK}K，已标「不合适」`);
       }
-      onLog('fix', `${(d.name || job.title).slice(0, 24)} → ${d.salary || '薪资未取到'}`);
+      onLog('fix', `(${idx}/${total}) ${(d.name || job.title).slice(0, 24)} → ${d.salary || '薪资未取到'}`);
     } catch (e) {
-      onLog('error', `${job.title.slice(0, 20)} 失败: ${e.message.slice(0, 80)}`);
+      onLog('error', `(${idx}/${total}) ${job.title.slice(0, 20)} 失败: ${e.message.slice(0, 80)}`);
     }
     await sleep(2000 + Math.random() * 2000); // 防风控随机间隔
   }

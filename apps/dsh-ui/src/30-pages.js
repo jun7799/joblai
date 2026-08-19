@@ -7,8 +7,12 @@ function TaskBar() {
   const item = active && (active.running || active.result || active.error) ? active : null;
   if (!item) return null;
   const key = tasks.indexOf(item) === 0 ? "collect" : tasks.indexOf(item) === 1 ? "enrich" : "match";
+  // 运行中：标题行实时显示最新进度（含 (x/N) 的日志行）
+  const progressLine = item.running && (item.logs || []).slice().reverse().find(l => /\(\d+\/\d+\)/.test(l));
   return h("div", { className: "jl-taskbar" },
-    item.running ? "⏳ 任务进行中…" : item.error ? "❌ " + item.error : "✅ " + summarize[key](item.result),
+    item.running
+      ? h("b", null, "⏳ " + (progressLine ? progressLine.slice(0, 70) : "任务进行中…"))
+      : item.error ? "❌ " + item.error : "✅ " + summarize[key](item.result),
     h(LogView, { lines: item.logs || [] }));
 }
 

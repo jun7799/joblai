@@ -198,5 +198,9 @@ function WzCollect({ ob, done }) {
     h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
       h(Btn, { kind: "accent", disabled: collect.running || !cdp.data?.ok, onClick: () => collect.start() }, collect.running ? "抓取中…" : "🚀 抓一轮试试"),
       ob.steps[4].done || collect.result ? h(Btn, { kind: "accent", onClick: done }, "完成，开始使用 →") : null),
+    collect.running && collect.logs ? (() => {
+      const pl = collect.logs.slice().reverse().find(l => /\(\d+\/\d+\)/.test(l));
+      return pl ? h("div", { style: { margin: "4px 0" } }, h(Chip, { accent: true }, pl.slice(0, 60))) : null;
+    })() : null,
     (collect.running || collect.result || collect.error) && collect.logs ? h(LogView, { lines: collect.logs, max: 220 }) : null);
 }

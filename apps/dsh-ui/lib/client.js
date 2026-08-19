@@ -200,8 +200,12 @@ window.__ModuleLoader__.load({
 		  const item = active && (active.running || active.result || active.error) ? active : null;
 		  if (!item) return null;
 		  const key = tasks.indexOf(item) === 0 ? "collect" : tasks.indexOf(item) === 1 ? "enrich" : "match";
+		  // 运行中：标题行实时显示最新进度（含 (x/N) 的日志行）
+		  const progressLine = item.running && (item.logs || []).slice().reverse().find(l => /\(\d+\/\d+\)/.test(l));
 		  return h("div", { className: "jl-taskbar" },
-		    item.running ? "⏳ 任务进行中…" : item.error ? "❌ " + item.error : "✅ " + summarize[key](item.result),
+		    item.running
+		      ? h("b", null, "⏳ " + (progressLine ? progressLine.slice(0, 70) : "任务进行中…"))
+		      : item.error ? "❌ " + item.error : "✅ " + summarize[key](item.result),
 		    h(LogView, { lines: item.logs || [] }));
 		}
 		
@@ -674,6 +678,10 @@ window.__ModuleLoader__.load({
 		    h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
 		      h(Btn, { kind: "accent", disabled: collect.running || !cdp.data?.ok, onClick: () => collect.start() }, collect.running ? "抓取中…" : "🚀 抓一轮试试"),
 		      ob.steps[4].done || collect.result ? h(Btn, { kind: "accent", onClick: done }, "完成，开始使用 →") : null),
+		    collect.running && collect.logs ? (() => {
+		      const pl = collect.logs.slice().reverse().find(l => /\(\d+\/\d+\)/.test(l));
+		      return pl ? h("div", { style: { margin: "4px 0" } }, h(Chip, { accent: true }, pl.slice(0, 60))) : null;
+		    })() : null,
 		    (collect.running || collect.result || collect.error) && collect.logs ? h(LogView, { lines: collect.logs, max: 220 }) : null);
 		}
 		
