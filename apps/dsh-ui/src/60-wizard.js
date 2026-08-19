@@ -49,7 +49,7 @@ function WzDir({ ob, next }) {
     h("input", { className: "jl-input", style: { width: "100%", marginTop: 8 }, value: dir, onChange: e => setDir(e.target.value) }),
     h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 10 } },
       h(Btn, { kind: "accent", onClick: save }, "就用这个"),
-      h(Meta, null, msg));
+      h(Meta, null, msg)));
 }
 
 function WzResume({ ob, next }) {
