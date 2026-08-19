@@ -481,7 +481,9 @@ window.__ModuleLoader__.load({
 		// v2 引导向导：未完成时接管 dock（四步：目录→简历→目标→试采集）
 		function WizardPane({ onDone }) {
 		  const ob = useJson("/api/onboarding");
-		  const [step, setStep] = React.useState(0);   // 0=欢迎, 1-4 步骤
+		  // 步骤持久化：刷新/重开 dock 回到上次所在步骤（不再被弹回欢迎页）
+		  const [step, setStepRaw] = React.useState(() => { const v = Number(ls("jl.wzStep", "0")); return v >= 0 && v <= 4 ? v : 0; });
+		  const setStep = n => { setStepRaw(n); try { localStorage.setItem("jl.wzStep", String(n)); } catch {} };
 		  const goal = useTask("goal");
 		  React.useEffect(() => { if (ob.data?.done && step !== 0) onDone?.(); }, [ob.data?.done]);
 		
