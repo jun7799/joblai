@@ -20,14 +20,13 @@ export async function runMatch({ config, store, onLog = () => {}, ids = [], limi
   try { store.db.exec('ALTER TABLE jobs ADD COLUMN llm_score INTEGER'); } catch {}
   try { store.db.exec("ALTER TABLE jobs ADD COLUMN llm_reason TEXT DEFAULT ''"); } catch {}
 
-  // 候选：指定 id，否则取分数≥4 或收藏、且无 llm_score 的「新发现」岗位
+  // 候选：指定 id，否则取「新发现」且无 AI 分的岗位（规则分仅内部排序兜底）
   let jobs;
   if (ids.length) {
     jobs = ids.map(id => store.stmts.getJob.get(Number(id))).filter(Boolean);
   } else {
     jobs = store.db.prepare(`
       SELECT * FROM jobs WHERE status = '新发现' AND llm_score IS NULL
-        AND (score >= 4 OR favorite = 1)
       ORDER BY favorite DESC, score DESC, first_seen_at DESC LIMIT ?
     `).all(Number(limit) || 10);
   }

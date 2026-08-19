@@ -39,7 +39,7 @@ export function createApi({ config, store }) {
     'GET /api/cdp-status': async () => probeCdp(config.cdp?.base || 'http://127.0.0.1:3456'),
     'GET /api/jobs': async (q) => store.listJobs({
       status: q.get('status') || '', city: q.get('city') || '',
-      minScore: q.get('min_score') || 0, q: q.get('q') || '',
+      minLlm: q.get('min_llm') || 0, pending: q.get('pending') || 0, q: q.get('q') || '',
       page: q.get('page') || 1, pageSize: q.get('page_size') || 50,
       favOnly: q.get('fav_only') || 0, sort: q.get('sort') || 'newest',
     }),

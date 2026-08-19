@@ -101,12 +101,15 @@ export class Store {
         SELECT * FROM jobs
         WHERE (@status = '' OR status = @status)
           AND (@city = '' OR city = @city)
-          AND (@min_score = 0 OR score >= @min_score)
+          AND (@min_llm = 0 OR llm_score >= @min_llm)
+          AND (@pending = 0 OR llm_score IS NULL)
           AND (@fav_only = 0 OR favorite = 1)
           AND (@q = '' OR title LIKE '%' || @q || '%' OR company LIKE '%' || @q || '%')
         ORDER BY
           CASE WHEN @sort = 'newest' THEN first_seen_at END DESC,
-          CASE WHEN @sort != 'newest' THEN score END DESC,
+          CASE WHEN @sort != 'newest' THEN (llm_score IS NULL) END ASC,
+          CASE WHEN @sort != 'newest' THEN llm_score END DESC,
+          score DESC,
           last_seen_at DESC
         LIMIT @limit OFFSET @offset
       `),
@@ -114,7 +117,8 @@ export class Store {
         SELECT COUNT(*) AS n FROM jobs
         WHERE (@status = '' OR status = @status)
           AND (@city = '' OR city = @city)
-          AND (@min_score = 0 OR score >= @min_score)
+          AND (@min_llm = 0 OR llm_score >= @min_llm)
+          AND (@pending = 0 OR llm_score IS NULL)
           AND (@fav_only = 0 OR favorite = 1)
           AND (@q = '' OR title LIKE '%' || @q || '%' OR company LIKE '%' || @q || '%')
       `),
@@ -133,8 +137,8 @@ export class Store {
     this.stmts.upsertJob.run({ ...job, now: this.now() });
   }
 
-  listJobs({ status = '', city = '', minScore = 0, q = '', page = 1, pageSize = 50, favOnly = 0, sort = 'newest' } = {}) {
-    const filter = { status, city, min_score: Number(minScore) || 0, q, fav_only: Number(favOnly) || 0 };
+  listJobs({ status = '', city = '', minLlm = 0, pending = 0, q = '', page = 1, pageSize = 50, favOnly = 0, sort = 'newest' } = {}) {
+    const filter = { status, city, min_llm: Number(minLlm) || 0, pending: Number(pending) || 0, q, fav_only: Number(favOnly) || 0 };
     // node:sqlite 严格模式：count 语句只收筛选键（不带 limit/offset/sort）
     const total = this.stmts.countJobs.get(filter).n;
     const items = this.stmts.listJobs.all({ ...filter, sort, limit: Number(pageSize) || 50, offset: ((Number(page) || 1) - 1) * (Number(pageSize) || 50) });

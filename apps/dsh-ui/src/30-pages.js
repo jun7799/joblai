@@ -21,7 +21,8 @@ function JobsPane() {
   const [page, setPage] = React.useState(1);
   const st = useJson("/api/stats");
   const cfg = useJson("/api/config");
-  const p = new URLSearchParams({ page_size: "15", sort: "newest", page: String(page), min_score: score });
+  const p = new URLSearchParams({ page_size: "15", sort: "newest", page: String(page),
+    min_llm: score === "pending" ? "0" : score, pending: score === "pending" ? "1" : "0" });
   if (status) p.set("status", status);
   if (city) p.set("city", city);
   if (q) p.set("q", q);
@@ -56,7 +57,7 @@ function JobsPane() {
       h("select", { className: "jl-sel", value: city, onChange: e => { setCity(e.target.value); setPage(1); } },
         h("option", { value: "" }, "全部城市"), ((cfg.data && cfg.data.cities) || []).map(c => h("option", { key: c }, c))),
       h("select", { className: "jl-sel", value: score, onChange: e => { setScore(e.target.value); setPage(1); } },
-        h("option", { value: "0" }, "全部分"), h("option", { value: "3" }, "≥3"), h("option", { value: "4" }, "≥4"), h("option", { value: "5" }, "=5")),
+        h("option", { value: "0" }, "全部匹配"), h("option", { value: "90" }, "≥90 强推"), h("option", { value: "75" }, "≥75 推荐"), h("option", { value: "60" }, "≥60 可投"), h("option", { value: "pending" }, "待评估")),
       h("label", { style: { fontSize: 12, display: "flex", gap: 3, alignItems: "center", cursor: "pointer" } },
         h("input", { type: "checkbox", checked: favOnly, onChange: e => { setFavOnly(e.target.checked); setPage(1); } }), "★")),
     // 列表
@@ -66,8 +67,7 @@ function JobsPane() {
       return h("div", { key: j.id, style: { borderBottom: "1px solid rgba(255,255,255,.06)", padding: "6px 0" } },
         h("div", { className: "jl-row", style: { borderBottom: "none", padding: 0 } },
           h("span", { className: "jl-fav" + (j.favorite ? " on" : ""), onClick: () => onFav(j.id), title: "ID " + j.id }, j.favorite ? "★" : "☆"),
-          h("span", { className: "jl-score jl-s" + j.score }, j.score),
-          llm != null ? h("span", { className: "jl-ai", title: j.llm_reason || "" }, llm.toFixed(llm % 1 ? 1 : 0)) : null,
+          llm != null ? h("span", { className: "jl-ai", title: j.llm_reason || "" }, llm.toFixed(llm % 1 ? 1 : 0)) : h(Meta, { title: "尚未跑AI匹配" }, "—"),
           h(Link, { href: j.url, className: "jl-link jl-title" }, j.title),
           h("span", { className: "jl-meta", style: { whiteSpace: "nowrap" } }, (j.salary || "") + " " + (j.city || "")),
           h("select", { className: "jl-status", value: j.status, onChange: e => onStatus(j.id, e.target.value) },
