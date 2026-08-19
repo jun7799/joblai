@@ -45,10 +45,16 @@
 | 键 | 说明 |
 |---|---|
 | `search.keywords` / `cities` | 搜索词与城市（城市须为 Boss 搜索页顶部标签） |
+| `search.max_per_city` | 每城市抓取上限（动态滚动，抓够即停，默认 30） |
+| `search.min_salary_k` | 真实薪资下限（K），详情页核价低于则自动标「不合适」（0=关） |
+| `search.exclude_keywords` | 标题排除词数组（如 实习/硬件/外包） |
+| `match.auto` | 采集后自动对新增岗位跑 LLM 匹配打分（0-100，需 DSH） |
 | `resume.path` | 核心简历（md），文案/匹配/面试的基准 |
 | `cdp.base` / `dsh.base` | 手（CDP proxy）与脑（DSH）的地址 |
 | `greet.daily_limit` / `interval_sec` | 打招呼每日上限与随机间隔（勿调高） |
 | `score_rules` | null=默认规则打分；可自定义 JSON |
+
+**采集链路**（单按钮全自动）：抓取（按上限/排除词过滤）→ 详情页补全（真实薪资+JD，低于薪资下限自动标不合适）→ LLM 匹配打分（0-100 一位小数 + 推荐理由 + 风险点）。
 
 ## 定时任务
 
