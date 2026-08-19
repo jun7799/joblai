@@ -52,7 +52,7 @@ function JobLaiEntry() {
       ? h("div", { className: "jl-dock-body" }, h(ErrBoundary, null, h(StrategyPane)))
       : wizard === true
       ? h("div", { className: "jl-dock-body" }, h(ErrBoundary, null, h(WizardPane, { onDone: () => { ob.reload(); setWizard(false); } })))
-      : h("div", null,
+      : h("div", { style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } },
           h("div", { className: "jl-tabs" },
             TABS.map(t => h("button", {
               key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),

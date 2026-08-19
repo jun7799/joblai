@@ -85,8 +85,8 @@ ${resumeText ? '候选人简历：\n' + resumeText : '（候选人暂未提供�
 
 只输出 JSON：
 {"positioning": "一句话定位（30字内，用于简历标题和自我介绍开头）",
- "keywords": ["投递搜索关键词3-5个，按优先级"],
- "cities": ["建议城市2-4个"],
+ "keywords": ["投递搜索关键词2-3个（最多3个，宁精勿多——直接决定每轮采集量与风控暴露），按优先级"],
+ "cities": ["建议城市2-3个（最多3个）"],
  "salaryAnchor": "建议薪资区间（结合市场与简历水平，如 18-28K）",
  "strategy": ["投递策略3-4条（优先级/节奏/差异化）"],
  "resumeRisks": ["基于简历的最大风险点2-3条（无简历则写待补）"]}`;
@@ -104,9 +104,9 @@ ${resumeText ? '候选人简历：\n' + resumeText : '（候选人暂未提供�
       strategyCard: card,
     },
   });
-  // 预填采集关键词/城市（不覆盖用户已改过的？向导阶段直接填）
+  // 预填采集关键词/城市：硬上限3个（采集量与风控考量），用户可在 ⚙ 策略面板自行调整
   const cfg = readConfig();
-  cfg.search = { ...(cfg.search || {}), keywords: card.keywords.slice(0, 5), cities: (card.cities || []).slice(0, 4) };
+  cfg.search = { ...(cfg.search || {}), keywords: (card.keywords || []).slice(0, 3), cities: (card.cities || []).slice(0, 3) };
   writeConfig(cfg);
   onLog('done', `策略卡已生成；采集关键词已预填：${card.keywords.join('、')}`);
   return { goal: ob.goal };

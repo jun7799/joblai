@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({
 		.jl-dock-resize:hover,.jl-dock-resize.on{background:rgba(180,85,47,.5)}
 		.jl-dock-head{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.08))}
 		.jl-dock-title{font-weight:700;letter-spacing:.04em;margin-right:auto}
-		.jl-dock-body{flex:1;overflow:auto;padding:10px 12px 16px}
+		.jl-dock-body{flex:1;overflow-y:auto;min-height:0;padding:10px 12px 16px}
 		/* 把手（收起态） */
 		.jl-handle{position:fixed;right:0;top:42%;z-index:9500;writing-mode:vertical-rl;letter-spacing:.2em;
 		  padding:12px 5px;border-radius:8px 0 0 8px;cursor:pointer;font-size:12px;font-weight:600;
@@ -371,7 +371,7 @@ window.__ModuleLoader__.load({
 		      ? h("div", { className: "jl-dock-body" }, h(ErrBoundary, null, h(StrategyPane)))
 		      : wizard === true
 		      ? h("div", { className: "jl-dock-body" }, h(ErrBoundary, null, h(WizardPane, { onDone: () => { ob.reload(); setWizard(false); } })))
-		      : h("div", null,
+		      : h("div", { style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } },
 		          h("div", { className: "jl-tabs" },
 		            TABS.map(t => h("button", {
 		              key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),
