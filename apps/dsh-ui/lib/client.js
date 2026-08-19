@@ -476,7 +476,7 @@ window.__ModuleLoader__.load({
 		      }, (S[n]?.done ? "✓" : n) + " " + t))),
 		    step === 0 ? h(WzWelcome, { ob: ob.data, start: () => setStep(ob.data.steps[1].done ? (ob.data.steps[2].done ? (ob.data.steps[3].done ? 4 : 3) : 2) : 1) })
 		      : step === 1 ? h(WzDir, { ob: ob.data, next: () => { ob.reload(); setStep(2); } })
-		      : step === 2 ? h(WzGoal, { ob: ob.data, goal, next: () => { ob.reload(); setStep(3); } })
+		      : step === 2 ? h(WzGoal, { key: ob.data.goal?.strategyCard ? "card" : "form", ob: ob.data, goal, next: () => { ob.reload(); setStep(3); } })
 		      : step === 3 ? h(WzResume, { ob: ob.data, next: () => { ob.reload(); setStep(4); } })
 		      : h(WzCollect, { ob: ob.data, done: onDone }));
 		}
@@ -570,29 +570,44 @@ window.__ModuleLoader__.load({
 		}
 		
 		function WzGoal({ ob, goal, next }) {
-		  const [form, setForm] = React.useState({ positions: "", cities: "", salary: "", highlights: "" });
+		  const [form, setForm] = React.useState(() => ({
+		    positions: "", cities: "", salary: "", highlights: "",
+		    ...(ob.goal?.form || {}),          // 二次修改：预填上次输入
+		  }));
 		  const card = ob.goal?.strategyCard;
 		  const set = k => ev => setForm({ ...form, [k]: ev.target.value });
 		  const run = async () => {
 		    if (!form.positions.trim()) return;
 		    await goal.start({ form });
+		    // 不能依赖闭包里的 goal 快照（它不会更新）——轮询服务器真实状态
 		    const t = setInterval(async () => {
-		      if (!goal.running) { clearInterval(t); ob.reload(); }
+		      try {
+		        const s = await api("/api/goal-advisor/status");
+		        if (!s.running) { clearInterval(t); ob.reload(); }
+		      } catch { /* 抖动继续轮询 */ }
 		    }, 3000);
+		  };
+		  const regen = async () => {
+		    await post("/api/onboarding/reset-goal");
+		    ob.reload();   // strategyCard 清空 → 回到表单二次修改
 		  };
 		  if (card) return h("div", null,
 		    h("div", { className: "jl-sec" }, "② 求职策略卡"),
 		    h("div", { className: "jl-plan" }, "🎯 定位：", h("b", null, card.positioning), "\n🔑 搜索关键词：", (card.keywords || []).join("、"), "\n📍 城市：", (card.cities || []).join("、"), "｜💰 ", card.salaryAnchor || "",
 		      "\n\n📋 投递策略：\n" + (card.strategy || []).map(x => "· " + x).join("\n"), "\n⚠ 简历风险：\n" + (card.resumeRisks || []).map(x => "· " + x).join("\n")),
-		    h(Meta, null, "关键词已自动填入采集配置。想深聊定位？"),
-		    h("div", null, h(Btn, { kind: "accent", style: { marginTop: 10 }, onClick: async () => { const r = await post("/api/dsh-launch", { task: "goal", context: "定位：" + card.positioning }); if (r.ok) window.open(r.url, "_blank"); } }, "和管家深聊定位"), " ", h(Btn, { onClick: next }, "下一步 →")));
+		    h(Meta, null, "关键词已自动填入采集配置（可在 ⚙ 策略面板改）。想深聊定位？"),
+		    h("div", { style: { display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" } },
+		      h(Btn, { kind: "accent", onClick: next }, "下一步 →"),
+		      h(Btn, { onClick: regen }, "↻ 重新生成（改输入）"),
+		      h(Btn, { onClick: async () => { const r = await post("/api/dsh-launch", { task: "goal", context: "定位：" + card.positioning }); if (r.ok) window.open(r.url, "_blank"); } }, "和管家深聊定位")));
 		  return h("div", null,
 		    h("div", { className: "jl-sec" }, "② 求职目标与定位"),
 		    h("div", { className: "jl-plan" }, "回答 4 个问题，AI 结合你的简历生成「求职策略卡」，并自动配置采集关键词。"),
-		    h("label", { style: fL }, "目标岗位（必填，如：AI产品经理/HR数字化方向）", h("input", { className: "jl-input", style: { width: "100%" }, value: form.positions, onChange: set("positions") })),
-		    h("label", { style: fL }, "期望城市（如：广州、深圳）", h("input", { className: "jl-input", style: { width: "100%" }, value: form.cities, onChange: set("cities") })),
-		    h("label", { style: fL }, "期望薪资（如：18-28K）", h("input", { className: "jl-input", style: { width: "100%" }, value: form.salary, onChange: set("salary") })),
-		    h("label", { style: fL }, "最想强调的方向/优势", h("textarea", { className: "jl-input", style: { width: "100%", minHeight: 54 }, value: form.highlights, onChange: set("highlights") })),
+		    h("label", { style: fL }, "目标岗位（必填，如：AI产品经理/HR数字化方向）", h("input", { disabled: goal.running, className: "jl-input", style: { width: "100%" }, value: form.positions, onChange: set("positions") })),
+		    h("label", { style: fL }, "期望城市（如：广州、深圳）", h("input", { disabled: goal.running, className: "jl-input", style: { width: "100%" }, value: form.cities, onChange: set("cities") })),
+		    h("label", { style: fL }, "期望薪资（如：18-28K）", h("input", { disabled: goal.running, className: "jl-input", style: { width: "100%" }, value: form.salary, onChange: set("salary") })),
+		    h("label", { style: fL }, "最想强调的方向/优势", h("textarea", { disabled: goal.running, className: "jl-input", style: { width: "100%", minHeight: 54 }, value: form.highlights, onChange: set("highlights") })),
+		    goal.running ? h("div", { className: "jl-taskbar" }, "⏳ AI 正在生成你的求职策略卡（约 1 分钟）…", h("div", { className: "jl-log" }, (goal.logs || []).slice(-4).join("\n"))) : null,
 		    h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 10 } },
 		      h(Btn, { kind: "accent", disabled: goal.running, onClick: run }, goal.running ? "生成中…" : "生成我的求职策略卡"),
 		      goal.error ? h(Meta, null, "❌ " + goal.error) : null));

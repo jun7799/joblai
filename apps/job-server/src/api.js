@@ -162,6 +162,12 @@ export function createApi({ config, store }) {
       catch (e) { return { ok: false, error: e.message }; }
     },
     'POST /api/onboarding/skip': async () => { saveOnboarding({ skipped: true }); config.onboarding = { ...(config.onboarding || {}), skipped: true }; return { ok: true }; },
+    'POST /api/onboarding/reset-goal': async () => {
+      const cur = config.onboarding?.goal || {};
+      saveOnboarding({ goal: { ...cur, strategyCard: null } });   // 保留 form（二次修改预填），只清卡
+      config.onboarding = { ...(config.onboarding || {}), goal: { ...cur, strategyCard: null } };
+      return { ok: true };
+    },
     'GET /api/goal-advisor/status': async () => ({ ...goalState, logs: goalState.logs.slice(-20) }),
     'POST /api/goal-advisor': async (q, p, body) => startTask(goalState, '定位顾问', onLog => runGoalAdvisor({
       config, store, form: body?.form, onLog: (step, msg) => onLog({ step, msg }),
