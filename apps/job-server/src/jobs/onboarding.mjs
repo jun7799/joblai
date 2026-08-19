@@ -60,6 +60,8 @@ export async function setWorkspaceAsync(dir, { dshBase }) {
       const dsh = new DshClient(dshBase);
       const r = await dsh.call('workspace.create', { path: dir });
       patch.dshWorkspaceId = r.workspace.workspaceId;
+      // 语义化命名（默认是目录 basename 如「data」，改成人话）
+      try { await dsh.call('workspace.rename', { workspaceId: r.workspace.workspaceId, title: '💼 JobLai 求职' }); } catch { /* 重名冲突等，用默认名也不影响功能 */ }
     } catch (e) { /* DSH 未启动/不可用：不阻塞向导，launch 时补建 */ }
   }
   return saveOnboarding(patch);
@@ -145,6 +147,7 @@ export async function launchDshTask({ config, task, context = '' }) {
       const dir = config.onboarding?.workspace || path.join(ROOT, 'data');
       const r = await dsh.call('workspace.create', { path: dir });
       wsId = r.workspace.workspaceId;
+      try { await dsh.call('workspace.rename', { workspaceId: wsId, title: '💼 JobLai 求职' }); } catch {}
       saveOnboarding({ dshWorkspaceId: wsId });
       config.onboarding = { ...(config.onboarding || {}), dshWorkspaceId: wsId };
     } catch { /* 工作区失败不阻塞会话发起 */ }
