@@ -71,7 +71,7 @@ export async function setWorkspaceAsync(dir, { dshBase }) {
 export async function runGoalAdvisor({ config, store, onLog = () => {}, form }) {
   const { positions, cities, salary, highlights } = form || {};
   if (!positions || !String(positions).trim()) throw new Error('请先填写目标岗位');
-  const dsh = new DshClient(config.dsh?.base);
+  const dsh = await getDsh(config);
   const health = await dsh.health();
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
 
@@ -128,6 +128,21 @@ export function markFirstCollect() {
   return saveOnboarding({ goal: { ...(ob.goal || {}), firstCollectDone: true } });
 }
 
+/** 统一的 DSH 客户端工厂：确保 JobLai 工作区存在并让所有会话归属它（策略卡/匹配/文案/面试/桥全走这里） */
+export async function getDsh(config) {
+  const dsh = new DshClient(config.dsh?.base);
+  let wsId = config.onboarding?.dshWorkspaceId;
+  if (!wsId) {
+    const dir = config.onboarding?.workspace || path.join(ROOT, 'data');
+    const r = await dsh.call('workspace.create', { path: dir });
+    wsId = r.workspace.workspaceId;
+    try { await dsh.call('workspace.rename', { workspaceId: wsId, title: '💼 JobLai 求职' }); } catch {}
+    saveOnboarding({ dshWorkspaceId: wsId });
+    config.onboarding = { ...(config.onboarding || {}), dshWorkspaceId: wsId };
+  }
+  return new DshClient(config.dsh?.base, { workspaceId: wsId });
+}
+
 /** DSH 预填会话桥：建会话+发开场 prompt（简历协作/定位深聊），返回跳转指引
  *  幂等：同 task 60s 内重复调用返回上一次会话（防连点建多会话） */
 const _lastLaunch = {};   // task → { sid, at }
@@ -136,22 +151,9 @@ export async function launchDshTask({ config, task, context = '' }) {
   if (prev && Date.now() - prev.at < 60_000) {
     return { ok: true, sessionId: prev.sid, url: 'http://127.0.0.1:3080', hint: '该会话刚刚已发起（60 秒内不重复创建），打开 DSH 点左侧第一个会话继续' };
   }
-  const dsh = new DshClient(config.dsh?.base);
+  const dsh = await getDsh(config);
   const health = await dsh.health();
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
-
-  // 会话归属 JobLai 工作区（无则按工作目录补建）——保持 DSH 主列表整洁
-  let wsId = config.onboarding?.dshWorkspaceId;
-  if (!wsId) {
-    try {
-      const dir = config.onboarding?.workspace || path.join(ROOT, 'data');
-      const r = await dsh.call('workspace.create', { path: dir });
-      wsId = r.workspace.workspaceId;
-      try { await dsh.call('workspace.rename', { workspaceId: wsId, title: '💼 JobLai 求职' }); } catch {}
-      saveOnboarding({ dshWorkspaceId: wsId });
-      config.onboarding = { ...(config.onboarding || {}), dshWorkspaceId: wsId };
-    } catch { /* 工作区失败不阻塞会话发起 */ }
-  }
   const titles = {
     resume: '简历协作（JobLai 引导）',
     goal: '求职定位深聊（JobLai 引导）',
@@ -166,7 +168,7 @@ ${context ? '\n用户上下文：' + context : ''}`,
     goal: `用户从 JobLai 跳转过来，想和你深入讨论求职定位与策略。背景：${context || '（无）'}。
 请以资深职业顾问身份：先了解他的经历亮点与约束（城市/薪资/行业偏好），挑战他的假设，最后收敛出：一句话定位、3个目标岗位方向、投递优先级。结论请清晰分点。`,
   };
-  const created = await dsh.call('session.create', { title: titles[task] || 'JobLai', ...(wsId ? { workspaceId: wsId } : {}) });
+  const created = await dsh.call('session.create', { title: titles[task] || 'JobLai', ...(dsh.workspaceId ? { workspaceId: dsh.workspaceId } : {}) });
   const sid = created.sessionId || created.id;
   _lastLaunch[task] = { sid, at: Date.now() };
   await dsh.call('session.prompt', {

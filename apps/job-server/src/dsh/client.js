@@ -6,8 +6,9 @@
 const DEFAULT_BASE = process.env.DSH_URL || 'http://127.0.0.1:3080';
 
 export class DshClient {
-  constructor(base = DEFAULT_BASE) {
+  constructor(base = DEFAULT_BASE, { workspaceId } = {}) {
     this.base = base.replace(/\/$/, '');
+    this.workspaceId = workspaceId || null;   // 会话统一归属 JobLai 工作区
     this.seq = 0;
   }
 
@@ -39,9 +40,9 @@ export class DshClient {
     }
   }
 
-  /** 派一个 LLM 任务：建会话 → prompt → 轮询直到拿到 assistant 最终回复文本 */
+  /** 派一个 LLM 任务：建会话（自动归属 JobLai 工作区）→ prompt → 轮询直到拿到 assistant 最终回复文本 */
   async ask(prompt, { title = 'JobLai', waitMs = 120000, pollMs = 3000, onTick } = {}) {
-    const created = await this.call('session.create', { title });
+    const created = await this.call('session.create', { title, ...(this.workspaceId ? { workspaceId: this.workspaceId } : {}) });
     const sessionId = created.sessionId || created.id;
     await this.call('session.prompt', {
       sessionId, mode: 'queue',

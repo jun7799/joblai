@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DshClient } from '../dsh/client.js';
+import { getDsh } from './onboarding.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../../..');
@@ -21,7 +22,7 @@ function loadResume(config) {
 export async function runInterviewPrep({ config, store, onLog = () => {}, jobId, round = '一面' } = {}) {
   const job = store.stmts.getJob.get(Number(jobId));
   if (!job) throw new Error('岗位不存在: ' + jobId);
-  const dsh = new DshClient(config.dsh?.base);
+  const dsh = await getDsh(config);
   const health = await dsh.health();
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
   onLog('info', `DSH 就绪：${health.model}`);
@@ -65,7 +66,7 @@ export async function runInterviewReview({ config, store, onLog = () => {}, inte
   if (!iv) throw new Error('面试记录不存在: ' + interviewId);
   if (!iv.transcript || iv.transcript.trim().length < 50) throw new Error('该记录还没有面试文字记录（先编辑补充 transcript，或上传转写文字）');
   const job = store.stmts.getJob.get(iv.job_id);
-  const dsh = new DshClient(config.dsh?.base);
+  const dsh = await getDsh(config);
   const health = await dsh.health();
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
 

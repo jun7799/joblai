@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DshClient } from '../dsh/client.js';
+import { getDsh } from './onboarding.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../../../..');
@@ -14,7 +15,7 @@ const ROOT = path.resolve(__dirname, '../../../..');
  * @param ids 职位 id 数组；空则取全部收藏(favorite=1)且状态为「新发现」的岗位，上限 limit
  */
 export async function runGreetDraft({ config, store, onLog = () => {}, ids = [], limit = 10 } = {}) {
-  const dsh = new DshClient(config.dsh?.base);
+  const dsh = await getDsh(config);
   const health = await dsh.health();
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
   onLog('info', `DSH 就绪：${health.provider}/${health.model}`);
