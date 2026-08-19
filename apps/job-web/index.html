@@ -95,6 +95,15 @@ textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
 
 <div class="setup-bar" id="setupBar" style="display:none"></div>
 
+<details class="box" id="strategyBox" style="margin-top:10px">
+  <summary>⚙ 抓取与匹配策略 <span style="font-weight:400;color:var(--ink-3);font-size:12px">（关键词/城市/上限/薪资下限/排除词/自动匹配，保存即生效；也可在 DSH 里对管家说）</span></summary>
+  <div id="strategyForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 16px;padding:10px 4px 4px"></div>
+  <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+    <button class="primary sm" onclick="saveStrategy()">保存策略</button>
+    <span id="strategyMsg" style="font-size:12px;color:var(--ink-3)"></span>
+  </div>
+</details>
+
 <div class="filters">
   <select id="fStatus">
     <option value="">全部状态</option>
@@ -307,6 +316,37 @@ async function runTask(endpoint, label, body = {}){
   }, 2000);
 }
 
+/* ============ 策略配置 ============ */
+const STRATEGY_DEFS = [
+  { key: 'keywords', label: '搜索关键词（逗号分隔）', type: 'csv' },
+  { key: 'cities', label: '城市（逗号分隔）', type: 'csv' },
+  { key: 'max_per_city', label: '每城市抓取上限（5-100）', type: 'int' },
+  { key: 'min_salary_k', label: '薪资下限 K（0=不过滤）', type: 'int' },
+  { key: 'exclude_keywords', label: '标题排除词（逗号分隔）', type: 'csv' },
+  { key: 'match_auto', label: '采集后自动 LLM 匹配', type: 'bool' },
+  { key: 'greet_daily_limit', label: '打招呼每日上限（1-50）', type: 'int' },
+];
+async function loadStrategy(){
+  const r = await (await fetch('/api/strategy')).json();
+  const s = r.strategy;
+  $('#strategyForm').innerHTML = STRATEGY_DEFS.map(d => {
+    const v = s[d.key];
+    if (d.type === 'bool') return `<label class="inline" style="justify-content:flex-start"><input type="checkbox" id="st-${d.key}" ${v ? 'checked' : ''} style="accent-color:var(--accent)"> ${d.label}</label>`;
+    return `<label style="font-size:12px;color:var(--ink-3);display:flex;flex-direction:column;gap:3px">${d.label}<input id="st-${d.key}" value="${esc(d.type === 'csv' ? (v || []).join(', ') : v)}" style="width:100%"></label>`;
+  }).join('');
+}
+async function saveStrategy(){
+  const body = {};
+  for (const d of STRATEGY_DEFS) {
+    const el = $('#st-' + d.key);
+    if (!el) continue;
+    body[d.key] = d.type === 'bool' ? el.checked : d.type === 'int' ? Number(el.value) : el.value;
+  }
+  const r = await (await fetch('/api/strategy', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })).json();
+  $('#strategyMsg').textContent = r.ok ? '✅ 已保存并即时生效（下一轮采集按新策略执行）' : '❌ ' + r.error;
+  if (r.ok) { toast('策略已保存'); loadCities(); setTimeout(()=>$('#strategyMsg').textContent='', 4000); }
+}
+
 /* ============ 简历工坊 ============ */
 let RV_QUESTIONS = [];
 async function loadResumes(){
@@ -450,7 +490,7 @@ async function loadCities(){
   $('#fCity').innerHTML = '<option value="">全部城市</option>' + (c.cities||[]).map(x=>`<option>${x}</option>`).join('');
 }
 function refreshAll(){ load(); loadStats(); loadGreetings(); loadInterviews(); loadFunnel(); loadResumes(); }
-loadCities(); loadSetup(); refreshAll();
+loadCities(); loadSetup(); loadStrategy(); refreshAll();
 </script>
 </body>
 </html>

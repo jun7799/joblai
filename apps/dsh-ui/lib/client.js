@@ -1,6 +1,6 @@
 /**
  * JobLai DSH UI 插件 — 由 scripts/build.mjs 生成（勿手改，改 src/）
- * 组成：00-base.js + 10-api.js + 20-style.js + 30-pages.js + 40-dock.js
+ * 组成：00-base.js + 10-api.js + 20-style.js + 30-pages.js + 40-dock.js + 50-strategy.js
  */
 window.__ModuleLoader__.load({
 	id: "@joblai/dsh-ui",
@@ -331,6 +331,7 @@ window.__ModuleLoader__.load({
 		  const [tab, setTab] = React.useState(ls(LS.tab, "jobs"));
 		  const [width, setWidth] = React.useState(Number(ls(LS.width, "420")) || 420);
 		  const [dragging, setDragging] = React.useState(false);
+		  const [showSettings, setShowSettings] = React.useState(false);
 		
 		  React.useEffect(() => { try { localStorage.setItem(LS.open, open ? "1" : "0"); } catch {} }, [open]);
 		  React.useEffect(() => { try { localStorage.setItem(LS.tab, tab); } catch {} }, [tab]);
@@ -357,16 +358,19 @@ window.__ModuleLoader__.load({
 		    h("div", { className: "jl-dock-resize" + (dragging ? " on" : ""), onMouseDown: startDrag, title: "拖拽调整宽度" }),
 		    h("div", { className: "jl-dock-head" },
 		      h("span", { className: "jl-dock-title" }, "💼 JobLai"),
-		      h("button", { className: "jl-btn", onClick: popout, title: "独立窗口打开完整版" }, "⤢ 全屏"),
+		      h("button", { className: "jl-btn" + (showSettings ? " jl-btn-accent" : ""), onClick: () => setShowSettings(!showSettings), title: "抓取与匹配策略" }, "⚙"),
+		      h("button", { className: "jl-btn", onClick: popout, title: "独立窗口打开完整版" }, "⤢"),
 		      h("button", { className: "jl-btn", onClick: () => setOpen(false), title: "收起" }, "»")),
-		    h("div", { className: "jl-tabs" },
-		      TABS.map(t => h("button", {
-		        key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),
-		      }, t.label))),
-		    h("div", { className: "jl-dock-body" },
+		    showSettings
+		      ? h("div", { className: "jl-dock-body" }, h(ErrBoundary, null, h(StrategyPane)))
+		      : h("div", { className: "jl-tabs" },
+		          TABS.map(t => h("button", {
+		            key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),
+		          }, t.label))),
+		    showSettings ? null : h("div", { className: "jl-dock-body" },
 		      h(ErrBoundary, { key: tab },
 		        tab === "jobs" ? h(JobsPane) : tab === "greet" ? h(GreetPane)
-		          : tab === "interview" ? h(InterviewPane) : h(ResumePane))));
+		          : tab === "interview" ? h(InterviewPane) : h(ResumePane)));
 		}
 		
 		const inject$ = ["slots"];
@@ -380,6 +384,63 @@ window.__ModuleLoader__.load({
 		}
 		exports.apply = apply;
 		exports.inject = inject$;
+		
+		//#endregion
+		
+		//#region src/50-strategy.js
+		// 设置视图：策略配置（dock 头部 ⚙ 切换）
+		const STRATEGY_DEFS = [
+		  { key: 'keywords', label: '搜索关键词（逗号分隔）', type: 'csv' },
+		  { key: 'cities', label: '城市（逗号分隔）', type: 'csv' },
+		  { key: 'max_per_city', label: '每城市抓取上限（5-100）', type: 'int' },
+		  { key: 'min_salary_k', label: '薪资下限 K（0=不过滤）', type: 'int' },
+		  { key: 'exclude_keywords', label: '标题排除词（逗号分隔）', type: 'csv' },
+		  { key: 'match_auto', label: '采集后自动 LLM 匹配', type: 'bool' },
+		  { key: 'greet_daily_limit', label: '打招呼每日上限（1-50）', type: 'int' },
+		];
+		
+		function StrategyPane() {
+		  const [state, setState] = React.useState({ loading: true });
+		  const [msg, setMsg] = React.useState("");
+		  const load = React.useCallback(async () => {
+		    setState({ loading: true });
+		    try { const r = await api("/api/strategy"); setState({ data: r.strategy }); }
+		    catch (e) { setState({ error: String(e.message || e) }); }
+		  }, []);
+		  React.useEffect(() => { load(); }, [load]);
+		
+		  if (state.loading) return h(Spin);
+		  if (state.error) return h(Empty, null, "不可达：", state.error);
+		  const s = state.data;
+		
+		  const save = async () => {
+		    setMsg("保存中…");
+		    const body = {};
+		    for (const d of STRATEGY_DEFS) {
+		      const el = document.getElementById("jlst-" + d.key);
+		      if (!el) continue;
+		      body[d.key] = d.type === "bool" ? el.checked : d.type === "int" ? Number(el.value) : el.value;
+		    }
+		    const r = await post("/api/strategy", body);
+		    setMsg(r.ok ? "✅ 已保存并即时生效" : "❌ " + r.error);
+		    if (r.ok) setTimeout(() => setMsg(""), 4000);
+		  };
+		
+		  return h("div", null,
+		    h("div", { style: { display: "grid", gridTemplateColumns: "1fr", gap: 9 } },
+		      STRATEGY_DEFS.map(d => {
+		        const v = s[d.key];
+		        return d.type === "bool"
+		          ? h("label", { key: d.key, style: { display: "flex", gap: 6, alignItems: "center", fontSize: 12, cursor: "pointer" } },
+		              h("input", { id: "jlst-" + d.key, type: "checkbox", defaultChecked: !!v }), d.label)
+		          : h("label", { key: d.key, style: { display: "flex", flexDirection: "column", gap: 3, fontSize: 12 } },
+		              h(Meta, null, d.label),
+		              h("input", { id: "jlst-" + d.key, className: "jl-input", defaultValue: d.type === "csv" ? (v || []).join(", ") : String(v) }));
+		      })),
+		    h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 12 } },
+		      h(Btn, { kind: "accent", onClick: save }, "保存策略"),
+		      h(Meta, null, msg || "也可在 DSH 对话里对管家说，例如「每城市抓 50 个」")));
+		}
 		
 		//#endregion
 		

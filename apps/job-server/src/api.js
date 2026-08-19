@@ -9,6 +9,7 @@ import { runGreetSend, sentToday } from './jobs/greet-send.mjs';
 import { runInterviewPrep, runInterviewReview } from './jobs/interview.mjs';
 import { runMatch } from './jobs/match.mjs';
 import { runResumeGenerate, importResume, setCoreResume, INTERVIEW_QUESTIONS } from './jobs/resume.mjs';
+import { readStrategy, writeStrategy, STRATEGY_FIELDS } from './jobs/strategy.mjs';
 import { DshClient } from './dsh/client.js';
 
 export function createApi({ config, store }) {
@@ -151,6 +152,19 @@ export function createApi({ config, store }) {
     'POST /api/resume-generate': async (q, p, body) => startTask(resumeState, '简历生成', onLog => runResumeGenerate({
       config, store, answers: body?.answers ?? {}, name: body?.name, onLog: (step, msg) => onLog({ step, msg }),
     })),
+
+    // ── 策略配置（前端面板 / DSH 对话共用）──
+    'GET /api/strategy': async () => ({ strategy: readStrategy(config), fields: STRATEGY_FIELDS }),
+    'POST /api/strategy': async (q, p, body) => {
+      const r = writeStrategy(body || {});
+      if (r.ok) {
+        // 落盘成功后同步内存 config（collect/match 等读的是这个对象，即时生效）
+        config.search = { ...(config.search || {}), ...(r.strategy.keywords !== undefined ? { keywords: r.strategy.keywords } : {}), ...(r.strategy.cities !== undefined ? { cities: r.strategy.cities } : {}), max_per_city: r.strategy.max_per_city, min_salary_k: r.strategy.min_salary_k, exclude_keywords: r.strategy.exclude_keywords };
+        config.match = { ...(config.match || {}), auto: r.strategy.match_auto };
+        config.greet = { ...(config.greet || {}), daily_limit: r.strategy.greet_daily_limit };
+      }
+      return r;
+    },
 
     'GET /api/setup-check': async () => {
       const checks = [];
