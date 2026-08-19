@@ -19,9 +19,9 @@ function WizardPane({ onDone }) {
         style: { flex: 1, fontSize: 11.5, padding: "6px 2px", borderBottom: S[n]?.done ? "2px solid #1f5c3f" : undefined },
       }, (S[n]?.done ? "✓" : n) + " " + t))),
     step === 0 ? h(WzWelcome, { ob: ob.data, start: () => setStep(ob.data.steps[1].done ? (ob.data.steps[2].done ? (ob.data.steps[3].done ? 4 : 3) : 2) : 1) })
-      : step === 1 ? h(WzDir, { ob: ob.data, next: () => { ob.reload(); setStep(2); } })
-      : step === 2 ? h(WzGoal, { key: ob.data.goal?.strategyCard ? "card" : "form", ob: ob.data, goal, next: () => { ob.reload(); setStep(3); } })
-      : step === 3 ? h(WzResume, { ob: ob.data, next: () => { ob.reload(); setStep(4); } })
+      : step === 1 ? h(WzDir, { ob: ob.data, refresh: ob.reload, next: () => { ob.reload(); setStep(2); } })
+      : step === 2 ? h(WzGoal, { key: ob.data.goal?.strategyCard ? "card" : "form", ob: ob.data, refresh: ob.reload, goal, next: () => { ob.reload(); setStep(3); } })
+      : step === 3 ? h(WzResume, { ob: ob.data, refresh: ob.reload, next: () => { ob.reload(); setStep(4); } })
       : h(WzCollect, { ob: ob.data, done: onDone }));
 }
 
@@ -63,7 +63,7 @@ function WzDir({ ob, next }) {
       h(Meta, null, msg)));
 }
 
-function WzResume({ ob, next }) {
+function WzResume({ ob, next, refresh }) {
   const [mode, setMode] = React.useState(0);  // 0=选择 1=上传 2=粘贴 3=dsh
   const [parsed, setParsed] = React.useState(null);
   const [msg, setMsg] = React.useState("");
@@ -132,11 +132,11 @@ function WzResume({ ob, next }) {
     h("div", null,
       h("div", { className: "jl-plan" }, "点下面按钮：会在 DSH 里自动开一个「简历协作」会话并写好开场白，AI 会先问「你已经有简历了吗」，然后逐步陪你完成。定稿后记得让它存档（resume-save）。"),
       h(Btn, { kind: "accent", disabled: busy, style: { marginTop: 10 }, onClick: goDsh }, busy ? "发起中…" : "🚀 去 DSH 开始简历协作"),
-      h("div", { style: { marginTop: 10 } }, h(Btn, { onClick: () => { ob.reload(); setMsg(""); } }, "我已经完成了，刷新检测 »"))),
+      h("div", { style: { marginTop: 10 } }, h(Btn, { onClick: () => { refresh(); setMsg(""); } }, "我已经完成了，刷新检测 »"))),
     msg ? h("div", { className: "jl-meta", style: { marginTop: 8 } }, msg) : null);
 }
 
-function WzGoal({ ob, goal, next }) {
+function WzGoal({ ob, goal, next, refresh }) {
   const [form, setForm] = React.useState(() => ({
     positions: "", cities: "", salary: "", highlights: "",
     ...(ob.goal?.form || {}),          // 二次修改：预填上次输入
@@ -150,13 +150,13 @@ function WzGoal({ ob, goal, next }) {
     const t = setInterval(async () => {
       try {
         const s = await api("/api/goal-advisor/status");
-        if (!s.running) { clearInterval(t); ob.reload(); }
+        if (!s.running) { clearInterval(t); refresh(); }
       } catch { /* 抖动继续轮询 */ }
     }, 3000);
   };
   const regen = async () => {
     await post("/api/onboarding/reset-goal");
-    ob.reload();   // strategyCard 清空 → 回到表单二次修改
+    refresh();   // strategyCard 清空 → 回到表单二次修改
   };
   if (card) return h("div", null,
     h("div", { className: "jl-sec" }, "② 求职策略卡"),
