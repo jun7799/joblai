@@ -47,7 +47,9 @@ export async function runEnrich({ config, store, onLog = () => {}, limit = 20 } 
   if (!candidates.length) { onLog('info', '没有需要补全的岗位'); return { fixed: 0, checked: 0 }; }
 
   onLog('info', `待补全 ${candidates.length} 个（开详情页提取，每个 2-4s 间隔）`);
-  let fixed = 0, checked = 0;
+  const minSalaryK = Number(config.search?.min_salary_k) || 0;
+  if (minSalaryK > 0) onLog('info', `策略：真实薪资下限 ${minSalaryK}K，低于则自动标「不合适」`);
+  let fixed = 0, checked = 0, filtered = 0;
 
   for (const job of candidates) {
     try {
@@ -70,12 +72,19 @@ export async function runEnrich({ config, store, onLog = () => {}, limit = 20 } 
         WHERE id = ?
       `).run(d.name || job.title, d.company || '', d.salary, lo, hi, d.detail || '', job.id);
       fixed++;
+      // 策略：真实薪资低于下限 → 自动标不合适（数据保留可查）
+      if (minSalaryK > 0 && lo != null && lo < minSalaryK) {
+        store.db.prepare("UPDATE jobs SET status = '不合适', notes = ? WHERE id = ? AND status = '新发现'")
+          .run(`薪资 ${d.salary} 低于设定下限 ${minSalaryK}K（自动过滤）`, job.id);
+        filtered++;
+        onLog('fix', `  ↓ ${d.salary} 低于下限 ${minSalaryK}K，已标「不合适」`);
+      }
       onLog('fix', `${(d.name || job.title).slice(0, 24)} → ${d.salary || '薪资未取到'}`);
     } catch (e) {
       onLog('error', `${job.title.slice(0, 20)} 失败: ${e.message.slice(0, 80)}`);
     }
     await sleep(2000 + Math.random() * 2000); // 防风控随机间隔
   }
-  store.logEvent('enrich_done', { checked, fixed });
-  return { checked, fixed };
+  store.logEvent('enrich_done', { checked, fixed, filtered });
+  return { checked, fixed, filtered };
 }

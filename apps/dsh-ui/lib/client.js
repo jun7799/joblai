@@ -232,14 +232,20 @@ window.__ModuleLoader__.load({
 		      h("label", { style: { fontSize: 12, display: "flex", gap: 3, alignItems: "center", cursor: "pointer" } },
 		        h("input", { type: "checkbox", checked: favOnly, onChange: e => { setFavOnly(e.target.checked); setPage(1); } }), "★")),
 		    // 列表
-		    list.loading ? h(Spin) : (list.data && list.data.items || []).map(j => h("div", { key: j.id, className: "jl-row" },
-		      h("span", { className: "jl-fav" + (j.favorite ? " on" : ""), onClick: () => onFav(j.id), title: "ID " + j.id }, j.favorite ? "★" : "☆"),
-		      h("span", { className: "jl-score jl-s" + j.score }, j.score),
-		      j.llm_score ? h("span", { className: "jl-ai", title: j.llm_reason || "" }, j.llm_score) : null,
-		      h(Link, { href: j.url, className: "jl-link jl-title" }, j.title),
-		      h("span", { className: "jl-meta", style: { whiteSpace: "nowrap" } }, (j.salary || "") + " " + (j.city || "")),
-		      h("select", { className: "jl-status", value: j.status, onChange: e => onStatus(j.id, e.target.value) },
-		        STATUS_LIST.map(s => h("option", { key: s }, s))))),
+		    list.loading ? h(Spin) : (list.data && list.data.items || []).map(j => {
+		      const llm = j.llm_score != null ? Number(j.llm_score) : null;
+		      const reason = (j.llm_reason || "").replace(/^匹配：/, "").split("｜风险")[0];
+		      return h("div", { key: j.id, style: { borderBottom: "1px solid rgba(255,255,255,.06)", padding: "6px 0" } },
+		        h("div", { className: "jl-row", style: { borderBottom: "none", padding: 0 } },
+		          h("span", { className: "jl-fav" + (j.favorite ? " on" : ""), onClick: () => onFav(j.id), title: "ID " + j.id }, j.favorite ? "★" : "☆"),
+		          h("span", { className: "jl-score jl-s" + j.score }, j.score),
+		          llm != null ? h("span", { className: "jl-ai", title: j.llm_reason || "" }, llm.toFixed(llm % 1 ? 1 : 0)) : null,
+		          h(Link, { href: j.url, className: "jl-link jl-title" }, j.title),
+		          h("span", { className: "jl-meta", style: { whiteSpace: "nowrap" } }, (j.salary || "") + " " + (j.city || "")),
+		          h("select", { className: "jl-status", value: j.status, onChange: e => onStatus(j.id, e.target.value) },
+		            STATUS_LIST.map(s => h("option", { key: s }, s)))),
+		        reason ? h("div", { className: "jl-meta", style: { padding: "1px 0 2px 30px" }, title: j.llm_reason }, "↳ " + reason.slice(0, 60) + (reason.length > 60 ? "…" : "")) : null);
+		    }),
 		    // 分页
 		    list.data && list.data.total > 15 ? h("div", { className: "jl-pager" },
 		      h(Btn, { disabled: page <= 1, onClick: () => setPage(page - 1) }, "‹ 上一页"),

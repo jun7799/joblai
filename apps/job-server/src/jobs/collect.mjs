@@ -75,22 +75,31 @@ export async function runCollect({ config, store, onLog = () => {} }) {
         if (String(click.value).includes('not found')) { onLog('warn', `${city} 标签未找到，跳过`); continue; }
       } catch (e) { onLog('error', `切换 ${city} 失败: ${e.message}`); continue; }
 
+      // 策略：动态滚动——抓够 max_per_city 即停（默认30），上限 8 轮防死循环
+      const maxPerCity = Number(config.search?.max_per_city) || 30;
+      const excludeKws = (config.search?.exclude_keywords || []).map(k => String(k).toLowerCase());
+      let rawJobs = [];
       await sleep(3000);
-      onLog('browse', `${city} 滚动加载…`);
-      for (let i = 0; i < 5; i++) {
+      onLog('browse', `${city} 抓取中（目标 ${maxPerCity} 条/城市）…`);
+      for (let round = 0; round < 8; round++) {
         await cdpFetch(base, `/scroll?target=${targetId}&y=800&direction=down`, { timeout: 5000 }).catch(() => {});
         await sleep(1000);
+        try {
+          const extract = await cdpFetch(base, `/eval?target=${targetId}`, {
+            method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: EXTRACT_JOBS_JS,
+          });
+          if (!extract.error && extract.value) rawJobs = JSON.parse(extract.value);
+        } catch { /* 本轮提取失败沿用上轮 */ }
+        if (rawJobs.length >= maxPerCity) break;
       }
 
       try {
-        const extract = await cdpFetch(base, `/eval?target=${targetId}`, {
-          method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: EXTRACT_JOBS_JS,
-        });
-        if (extract.error) throw new Error('proxy: ' + JSON.stringify(extract.error).slice(0, 120));
-        const rawJobs = JSON.parse(extract.value);
         let n = 0;
-        for (const raw of rawJobs) {
+        for (const raw of rawJobs.slice(0, maxPerCity)) {
           if (!raw.url) continue;
+          // 策略：标题排除词（如 硬件/实习/外包）
+          const titleLower = (raw.title || '').toLowerCase();
+          if (excludeKws.some(k => titleLower.includes(k))) { continue; }
           const existed = store.stmts.getJobByUrl.get(raw.url);
           const { exp, edu } = parseTags(raw.tags);
           const s = scoreJob(raw, config.score_rules);
@@ -144,6 +153,19 @@ export async function runCollect({ config, store, onLog = () => {} }) {
     stats.enriched = fixed.fixed;
   } else {
     stats.enriched = 0;
+  }
+
+  // ── 采集即匹配：JD 详情在手，LLM 百分制打分（config.match.auto 默认开）──
+  stats.matched = 0;
+  if (config.match?.auto !== false && stats.new > 0) {
+    try {
+      const { runMatch } = await import('./match.mjs');
+      onLog('info', `自动 LLM 匹配：对 ${Math.min(stats.new, 10)} 个新岗位按简历打分（0-100）…`);
+      const mr = await runMatch({ config, store, limit: Math.min(stats.new, 10), onLog });
+      stats.matched = mr.matched || 0;
+    } catch (e) {
+      onLog('warn', `自动匹配失败（不影响采集结果）：${e.message.slice(0, 100)}`);
+    }
   }
   return stats;
 }

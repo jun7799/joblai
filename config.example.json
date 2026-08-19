@@ -7,7 +7,14 @@
       "广州",
       "深圳"
     ],
-    "note": "关键词与城市可自由增删；城市须为 Boss 搜索页顶部已有的城市标签"
+    "note": "max_per_city=每城市抓取上限；min_salary_k=真实薪资下限(K)，低于自动标不合适；exclude_keywords=标题排除词",
+    "max_per_city": 30,
+    "min_salary_k": 15,
+    "exclude_keywords": [
+      "实习",
+      "硬件",
+      "外包"
+    ]
   },
   "cdp": {
     "base": "http://127.0.0.1:3456",
@@ -33,5 +40,9 @@
   "dsh": {
     "base": "http://127.0.0.1:3080",
     "note": "DeepSeek Harness（脑）——LLM 环节经它执行，未启动时 LLM 功能降级"
+  },
+  "match": {
+    "auto": true,
+    "note": "采集后自动对新增岗位跑 LLM 匹配打分（0-100，需 DSH 运行）"
   }
 }
