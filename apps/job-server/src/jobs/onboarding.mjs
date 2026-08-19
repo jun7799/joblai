@@ -109,10 +109,11 @@ ${resumeText ? '候选人简历：\n' + resumeText : '（候选人暂未提供�
   const card = JSON.parse(m[0]);
 
   // 策略卡落库 + 采集关键词自动预填（桥接步骤④）
+  // basedOnResume 标记：简历定稿后（步骤③完成），无简历版的卡可提示用户一键刷新
   const ob = saveOnboarding({
     goal: {
       form: { positions, cities, salary, highlights },
-      strategyCard: card,
+      strategyCard: { ...card, basedOnResume: !!resumeText },
     },
   });
   // 预填采集关键词/城市：硬上限3个（采集量与风控考量），用户可在 ⚙ 策略面板自行调整

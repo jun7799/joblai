@@ -640,15 +640,21 @@ window.__ModuleLoader__.load({
 		    await post("/api/onboarding/reset-goal");
 		    refresh();   // strategyCard 清空 → 回到表单二次修改
 		  };
-		  if (card) return h("div", null,
-		    h("div", { className: "jl-sec" }, "② 求职策略卡"),
-		    h("div", { className: "jl-plan" }, "🎯 定位：", h("b", null, card.positioning), "\n🔑 搜索关键词：", (card.keywords || []).join("、"), "\n📍 城市：", (card.cities || []).join("、"), "｜💰 ", card.salaryAnchor || "",
-		      "\n\n📋 投递策略：\n" + (card.strategy || []).map(x => "· " + x).join("\n"), "\n⚠ 简历风险：\n" + (card.resumeRisks || []).map(x => "· " + x).join("\n")),
-		    h(Meta, null, "关键词已自动填入采集配置（可在 ⚙ 策略面板改）。想深聊定位？"),
+		  if (card) {
+		    const stale = !card.basedOnResume && ob.steps[3] && ob.steps[3].done;   // 无简历版 + 核心简历已就位
+		    return h("div", null,
+		      h("div", { className: "jl-sec" }, "② 求职策略卡"),
+		      stale ? h("div", { className: "jl-taskbar", style: { borderColor: "#b4882f66" } },
+		        "📌 这张卡生成时你还没有核心简历——「简历风险」与「薪资锚」基于表单推测。",
+		        h("div", { style: { marginTop: 6 } }, h(Btn, { kind: "accent", disabled: goal.running, onClick: run }, goal.running ? "刷新中…" : "基于核心简历刷新策略卡"))) : null,
+		      h("div", { className: "jl-plan" }, "🎯 定位：", h("b", null, card.positioning), "\n🔑 搜索关键词：", (card.keywords || []).join("、"), "\n📍 城市：", (card.cities || []).join("、"), "｜💰 ", card.salaryAnchor || "",
+		        "\n\n📋 投递策略：\n" + (card.strategy || []).map(x => "· " + x).join("\n"), "\n⚠ 简历风险：\n" + (card.resumeRisks || []).map(x => "· " + x).join("\n"), card.basedOnResume ? "" : "\n（以上风险基于表单推测，简历定稿后建议刷新）"),
+		      h(Meta, null, "关键词已自动填入采集配置（可在 ⚙ 策略面板改）。想深聊定位？"),
 		    h("div", { style: { display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" } },
 		      h(Btn, { kind: "accent", onClick: next }, "下一步 →"),
 		      h(Btn, { onClick: regen }, "↻ 重新生成（改输入）"),
 		      h(Btn, { onClick: async () => { const r = await post("/api/dsh-launch", { task: "goal", context: "定位：" + card.positioning }); if (r.ok) window.open(r.url, "_blank"); } }, "和管家深聊定位")));
+		  }
 		  return h("div", null,
 		    h("div", { className: "jl-sec" }, "② 求职目标与定位"),
 		    h("div", { className: "jl-plan" }, "回答 4 个问题，AI 结合你的简历生成「求职策略卡」，并自动配置采集关键词。"),
