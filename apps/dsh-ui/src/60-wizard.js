@@ -11,7 +11,7 @@ function WizardPane({ onDone }) {
   if (ob.error) return h(Empty, null, "JobLai 不可达：", ob.error);
   const S = ob.data.steps;
 
-  const stepMeta = [[1, "工作目录"], [2, "求职目标"], [3, "创建简历"], [4, "试抓取"]];
+  const stepMeta = [[1, "工作目录"], [2, "求职目标"], [3, "上传简历"], [4, "试抓取"]];
   return h("div", null,
     // 步骤条
     h("div", { style: { display: "flex", gap: 4, margin: "2px 0 12px" } },
@@ -30,7 +30,7 @@ function WizardPane({ onDone }) {
 function WzWelcome({ ob, start }) {
   return h("div", null,
     h("div", { style: { fontSize: 15, fontWeight: 700, margin: "10px 0 6px" } }, "👋 欢迎使用 JobLai 求职伴侣"),
-    h("div", { className: "jl-plan" }, "4 步完成初始化（约 10 分钟），之后每天只需要看简报、挑岗位、发招呼：\n1️⃣ 选择求职工作目录\n2️⃣ 和 AI 确定求职目标与策略（生成求职策略卡）\n3️⃣ 创建简历（围绕定位优化，可上传 Word/PDF）\n4️⃣ 抓第一批 JD 并自动匹配打分"),
+    h("div", { className: "jl-plan" }, "4 步完成初始化（约 10 分钟），之后每天只需要看简报、挑岗位、发招呼：\n1️⃣ 选择求职工作目录\n2️⃣ 和 AI 确定求职目标与策略（生成求职策略卡）\n3️⃣ 上传简历（Word/PDF/md，或让 AI 访谈生成）\n4️⃣ 抓第一批 JD 并自动匹配打分"),
     h("div", { style: { display: "flex", gap: 8, marginTop: 14 } },
       h(Btn, { kind: "accent", onClick: start }, ob.done ? "重新查看引导" : "开始 →"),
       h(Btn, { onClick: async () => { await post("/api/onboarding/skip"); location.reload(); } }, "跳过，我自己摸索")));
@@ -114,12 +114,12 @@ function WzResume({ ob, next, refresh }) {
     setTimeout(() => setBusy(false), 5000);   // 5s 冷却防连点（后端 60s 幂等兜底）
   };
 
-  if (ob.steps[3].done) return h("div", null, h("div", { className: "jl-sec" }, "③ 创建简历（围绕你的定位）"), h("div", { className: "jl-plan" }, "✅ 已有核心简历。想优化它？在 DSH 对话里找管家继续协作。"), h(Btn, { onClick: next }, "下一步 →"));
+  if (ob.steps[3].done) return h("div", null, h("div", { className: "jl-sec" }, "③ 上传简历"), h("div", { className: "jl-plan" }, "✅ 已有核心简历。想优化它？在 DSH 对话里找管家继续协作。"), h(Btn, { onClick: next }, "下一步 →"));
 
   return h("div", null,
-    h("div", { className: "jl-sec" }, "③ 创建简历（围绕你的定位）"),
+    h("div", { className: "jl-sec" }, "③ 上传简历（围绕你的定位）"),
     mode === 0 ? h("div", null,
-      h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(1) }, "📄 ", h("b", null, "我已有简历"), h("div", { className: "jl-meta" }, "Word / PDF / 旧版 md——上传解析后存档，再到 DSH 里让 AI 给优化意见")),
+      h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(1) }, "📄 ", h("b", null, "上传已有简历"), h("div", { className: "jl-meta" }, "Word / PDF / 旧版 md——上传解析预览后存档，再到 DSH 里让 AI 给优化意见")),
       h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(3) }, "💬 ", h("b", null, "从零开始（推荐，在 DSH 对话里完成）"), h("div", { className: "jl-meta" }, "AI 逐题访谈 → 初稿 → 协作优化 → 自动存档")),
       h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(2) }, "📋 ", h("b", null, "直接粘贴简历文本"), h("div", { className: "jl-meta" }, "已经有现成文本，贴进来直接存档"))) :
     mode === 1 ? h("div", null,

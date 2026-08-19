@@ -20,11 +20,12 @@ export async function runGreetDraft({ config, store, onLog = () => {}, ids = [],
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
   onLog('info', `DSH 就绪：${health.provider}/${health.model}`);
 
-  // 1. 选岗位
+  // 1. 选岗位（勾选生成：只对「新发现」状态——已打招呼的无需再生成）
   let jobs;
   if (ids.length) {
-    const stmt = store.db.prepare('SELECT id, title, company, city, salary, jd_detail FROM jobs WHERE id = ?');
-    jobs = ids.map(id => stmt.get(id)).filter(Boolean);
+    if (ids.length > 10) ids = ids.slice(0, 10);   // 上限10：单次质量与速度的平衡
+    const marks = ids.map(() => '?').join(',');
+    jobs = store.db.prepare(`SELECT id, title, company, city, salary, jd_detail FROM jobs WHERE id IN (${marks}) AND status = '新发现'`).all(...ids);
   } else {
     jobs = store.db.prepare(`
       SELECT id, title, company, city, salary, jd_detail FROM jobs

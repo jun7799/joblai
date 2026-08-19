@@ -105,6 +105,8 @@ textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
   </div>
 </details>
 
+<div id="pickBar" style="display:none;margin:10px 22px 0;border:1px solid rgba(180,85,47,.4);background:var(--accent-bg);border-radius:10px;padding:8px 14px;font-size:12.5px"></div>
+
 <div class="filters">
   <select id="fStatus">
     <option value="">全部状态</option>
@@ -179,7 +181,7 @@ textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
 
 <table>
   <thead><tr>
-    <th style="width:34px">★</th><th style="width:52px">AI匹配</th><th>职位</th><th style="width:100px">薪资</th><th style="width:140px">公司</th>
+    <th style="width:30px">✍</th><th style="width:34px">★</th><th style="width:52px">AI匹配</th><th>职位</th><th style="width:100px">薪资</th><th style="width:140px">公司</th>
     <th style="width:52px">城市</th><th style="width:70px">经验</th><th style="width:52px">收录</th><th style="width:88px">状态</th><th>推荐理由 / 备注</th>
   </tr></thead>
   <tbody id="tbody"></tbody>
@@ -195,9 +197,25 @@ textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
 
 <script>
 const $ = s => document.querySelector(s);
-const state = { page: 1, pageSize: 50, total: 0 };
+const state = { page: 1, pageSize: 50, total: 0, picked: {} };
 const STATUS = ['新发现','已打招呼','已回复','约面试','面试中','已拒','offer','不合适'];
 
+function togglePick(id, v){ state.picked[id]=v; renderPickBar(); }
+function pickedIds(){ return Object.entries(state.picked).filter(([,v])=>v).map(([k])=>Number(k)); }
+function renderPickBar(){
+  const n = pickedIds().length;
+  const bar = document.getElementById('pickBar');
+  if (!bar) return;
+  bar.style.display = n ? '' : 'none';
+  bar.innerHTML = n ? `已选 ${n} 个岗位 <button class="primary sm" onclick="genPicked()" ${n>10?'disabled title="最多10个/批"':''}>✍ 生成打招呼文案${n>10?'（超10上限）':''}</button> <button class="sm" onclick="clearPick()">取消选择</button>` : '';
+}
+async function genPicked(){
+  const ids = pickedIds().slice(0, 10);
+  if (!ids.length) return;
+  clearPick();
+  await runTask('/api/greet-draft', '文案生成', { ids });
+}
+function clearPick(){ state.picked = {}; renderPickBar(); load(); }
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2200); }
 function esc(s){return (s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}}
@@ -232,6 +250,7 @@ async function load(){
     const tier = llm == null ? '' : llm >= 90 ? 'l9' : llm >= 75 ? 'l7' : llm >= 60 ? 'l6' : 'l4';
     return `
     <tr>
+      <td>${j.status === '新发现' ? `<input type="checkbox" ${state.picked[j.id]?'checked':''} onchange="togglePick(${j.id}, this.checked)" style="accent-color:var(--accent)" title="勾选生成打招呼文案">` : ''}</td>
       <td><span class="fav ${j.favorite?'on':''}" onclick="toggleFav(${j.id})" title="库ID: ${j.id}">${j.favorite?'★':'☆'}</span></td>
       <td>${llm != null ? `<span class="llm ${tier}" title="${esc((reason ? '推荐：' + reason : '') + (risk ? '\n风险：' + risk : ''))}">${llm.toFixed(llm % 1 ? 1 : 0)}</span>` : '<span class="llm-none" title="尚未跑AI匹配（点「智能匹配」补齐）">—</span>'}</td>
       <td><a href="${j.url}" target="_blank">${esc(j.title)}</a></td>
@@ -259,17 +278,34 @@ async function loadGreetings(){
   const st = await (await fetch('/api/greet-send/status')).json();
   if (st.quota) $('#greetQuota').textContent = `（今日已发 ${st.quota.used}/${st.quota.limit}）`;
   const gs = await (await fetch('/api/greetings')).json();
-  $('#greetList').innerHTML = gs.length ? gs.map(g=>`
-    <div class="greet-item">
+  $('#greetList').innerHTML = gs.length ? gs.map(g=>{
+    const sent = g.result && g.result !== '草稿';
+    return `
+    <div class="greet-item" style="${sent?'opacity:.6':''}">
       <div class="greet-head">
-        <input type="checkbox" class="greet-cb" value="${g.id}" style="accent-color:var(--accent)">
+        <input type="checkbox" class="greet-cb" value="${g.id}" style="accent-color:var(--accent)" ${sent?'disabled':''}>
         <b>${esc(g.company||'')}</b> · ${esc((g.title||'').slice(0,26))} <span class="salary">${esc(g.salary||'')}</span>
-        ${g.result && g.result!=='草稿' ? `<span class="iv-tag">${esc(g.result)}</span>` : '<span class="iv-tag" style="color:var(--accent)">草稿</span>'}
+        ${sent ? `<span class="iv-tag" style="color:var(--ok)">✓ ${esc(g.result)} ${g.sent_at?esc(g.sent_at.slice(5,10)):''}</span>` : '<span class="iv-tag" style="color:var(--accent)">草稿</span>'}
+        ${sent?'':`<button class="sm" onclick="editGreet(${g.id})">✏ 改</button>`}
       </div>
-      <div class="greet-msg">${esc(g.message)}</div>
-    </div>`).join('') : '<div style="color:var(--ink-3);padding:8px 0">暂无文案——收藏★岗位后点「生成文案」</div>';
+      <div class="greet-msg" id="gm-${g.id}">${esc(g.message)}</div>
+    </div>`}).join('') : '<div style="color:var(--ink-3);padding:8px 0">暂无文案——职位列表勾选岗位点「生成文案」，或收藏★后生成</div>';
 }
-function selAllDrafts(v){ document.querySelectorAll('.greet-cb').forEach(c=>c.checked=v); }
+function selAllDrafts(v){ document.querySelectorAll('.greet-cb:not(:disabled)').forEach(c=>c.checked=v); }
+async function editGreet(id){
+  const el = document.getElementById('gm-' + id);
+  if (!el || el.dataset.editing) return;
+  el.dataset.editing = '1';
+  const orig = el.textContent;
+  el.innerHTML = `<textarea style="width:100%;min-height:90px;font:inherit">${orig}</textarea><div style="margin-top:4px"><button class="primary sm" onclick="saveGreet(${id})">保存</button> <button class="sm" onclick="loadGreetings()">取消</button></div>`;
+}
+async function saveGreet(id){
+  const ta = document.querySelector('#gm-' + id + ' textarea');
+  if (!ta) return;
+  const r = await (await fetch('/api/greetings/'+id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message: ta.value}) })).json();
+  toast(r.ok ? '文案已更新' : r.error);
+  if (r.ok) loadGreetings();
+}
 function selectedIds(){ return Array.from(document.querySelectorAll('.greet-cb:checked')).map(c=>Number(c.value)); }
 
 $('#btnDryRun').onclick = () => sendGreets(true);

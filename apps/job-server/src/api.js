@@ -63,11 +63,16 @@ export function createApi({ config, store }) {
     })),
     'GET /api/dsh-status': async () => new DshClient(config.dsh?.base).health(),
     'GET /api/greetings': async () => store.db.prepare(`
-      SELECT g.id, g.message, g.sent_at, g.result, j.title, j.company, j.city, j.salary
+      SELECT g.id, g.message, g.sent_at, g.result, g.job_id, j.title, j.company, j.city, j.salary
       FROM greetings g LEFT JOIN jobs j ON j.id = g.job_id
       WHERE g.message != ''
       ORDER BY g.id DESC LIMIT 20
     `).all(),
+    'PATCH /api/greetings/:id': async (q, p, body) => {
+      // 文案人工修改（发送前可改）
+      const r = store.db.prepare("UPDATE greetings SET message = ? WHERE id = ? AND result = '草稿'").run(String(body?.message ?? '').slice(0, 1000), Number(p.id));
+      return r.changes ? { ok: true } : { ok: false, error: '不存在或已发送（已发送不可改）' };
+    },
     'GET /api/greet-draft/status': async () => ({ ...draftState, logs: draftState.logs.slice(-40) }),
     'POST /api/greet-draft': async (q, p, body) => startTask(draftState, '文案生成', onLog => runGreetDraft({
       config, store, ids: body?.ids ?? [], limit: body?.limit ?? 10, onLog: (step, msg) => onLog({ step, msg }),

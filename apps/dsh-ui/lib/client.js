@@ -78,7 +78,7 @@ window.__ModuleLoader__.load({
 		}
 		
 		/* ── 异步任务（collect/enrich/match/draft）模块级单例，多页共享 ── */
-		const TASKS = { collect: "/api/collect", enrich: "/api/enrich", match: "/api/match", draft: "/api/greet-draft", goal: "/api/goal-advisor" };
+		const TASKS = { collect: "/api/collect", enrich: "/api/enrich", match: "/api/match", draft: "/api/greet-draft", goal: "/api/goal-advisor", send: "/api/greet-send" };
 		const taskState = {};   // key → {running, logs, result, error, listeners:Set}
 		function emit(k) { (taskState[k].listeners || []).forEach(fn => fn()); }
 		function startTask(key, body) {
@@ -117,6 +117,7 @@ window.__ModuleLoader__.load({
 		  match: r => r ? `匹配 ${r.matched} 个（${r.model}）` : "",
 		  draft: r => r ? `生成 ${r.saved} 条文案` : "",
 		  goal: r => r ? "策略卡已生成" : "",
+		  send: r => r ? (r.dryRun ? `彩排完成：链路正常 ${r.ok} 条` : `发送成功 ${r.ok}，跳过 ${r.skip}`) : "",
 		};
 		
 		//#endregion
@@ -216,6 +217,7 @@ window.__ModuleLoader__.load({
 		  const [q, setQ] = React.useState("");
 		  const [favOnly, setFavOnly] = React.useState(false);
 		  const [page, setPage] = React.useState(1);
+		  const [picked, setPicked] = React.useState({});
 		  const st = useJson("/api/stats");
 		  const cfg = useJson("/api/config");
 		  const p = new URLSearchParams({ page_size: "15", sort: "newest", page: String(page),
@@ -225,12 +227,14 @@ window.__ModuleLoader__.load({
 		  if (q) p.set("q", q);
 		  if (favOnly) p.set("fav_only", "1");
 		  const list = useJson("/api/jobs?" + p.toString());
-		  const collect = useTask("collect"), enrich = useTask("enrich"), match = useTask("match");
+		  const collect = useTask("collect"), enrich = useTask("enrich"), match = useTask("match"), draft = useTask("draft");
 		  const refreshAll = () => { list.reload(); st.reload(); };
 		  React.useEffect(() => { refreshAll(); }, [collect.result, enrich.result, match.result]);
+		  React.useEffect(() => { if (draft.result) { setPicked({}); refreshAll(); } }, [draft.result]);
 		
 		  const onFav = async id => { await patch("/api/jobs/" + id, { favorite: "toggle" }); list.reload(); };
 		  const onStatus = async (id, v) => { await patch("/api/jobs/" + id, { status: v }); refreshAll(); };
+		  const pickedIds = Object.entries(picked).filter(([, v]) => v).map(([k]) => Number(k));
 		
 		  return h("div", null,
 		    // 统计
@@ -239,8 +243,11 @@ window.__ModuleLoader__.load({
 		        h(Chip, { accent: true }, "全部 " + st.data.total),
 		        st.data.todayNew ? h(Chip, { accent: true }, "今日 +" + st.data.todayNew) : null,
 		        (st.data.byStatus || []).slice(0, 5).map(x => h(Chip, { key: x.status }, x.status + " " + x.n))),
-		    // 任务按钮
-		    h("div", { style: { display: "flex", gap: 6, margin: "8px 0", flexWrap: "wrap" } },
+		    // 任务按钮（含勾选生成文案）
+		    h("div", { style: { display: "flex", gap: 6, margin: "8px 0", flexWrap: "wrap", alignItems: "center" } },
+		      pickedIds.length ? h(Btn, { kind: "accent", disabled: draft.running || pickedIds.length > 10, onClick: () => draft.start({ ids: pickedIds }), title: "对勾选岗位生成打招呼文案（去打招呼页查看/发送）" },
+		        draft.running ? "文案生成中…" : "✍ 生成文案(" + Math.min(pickedIds.length, 10) + (pickedIds.length > 10 ? "+!" : "") + ")") : null,
+		      pickedIds.length > 10 ? h(Meta, null, "最多10个/批，将取前10") : null,
 		      h(Btn, { kind: "accent", disabled: collect.running, onClick: () => collect.start(), title: "采集一轮（自动补全薪资+JD，2-4分钟）" }, collect.running ? "采集中…" : "采集"),
 		      h(Btn, { disabled: enrich.running, onClick: () => enrich.start({ limit: 20 }) }, enrich.running ? "补全中…" : "补全"),
 		      h(Btn, { disabled: match.running, onClick: () => match.start({ limit: 10 }), title: "LLM 匹配评估" }, match.running ? "匹配中…" : "智能匹配")),
@@ -263,6 +270,7 @@ window.__ModuleLoader__.load({
 		      const reason = (j.llm_reason || "").replace(/^匹配：/, "").split("｜风险")[0];
 		      return h("div", { key: j.id, style: { borderBottom: "1px solid rgba(255,255,255,.06)", padding: "6px 0" } },
 		        h("div", { className: "jl-row", style: { borderBottom: "none", padding: 0 } },
+		          j.status === "新发现" ? h("input", { type: "checkbox", checked: !!picked[j.id], onChange: e => setPicked({ ...picked, [j.id]: e.target.checked }), style: { accentColor: "#b4552f", marginRight: 4 }, title: "勾选生成打招呼文案" }) : null,
 		          h("span", { className: "jl-fav" + (j.favorite ? " on" : ""), onClick: () => onFav(j.id), title: "ID " + j.id }, j.favorite ? "★" : "☆"),
 		          llm != null ? h("span", { className: "jl-ai", title: j.llm_reason || "" }, llm.toFixed(llm % 1 ? 1 : 0)) : h(Meta, { title: "尚未跑AI匹配" }, "—"),
 		          h(Link, { href: j.url, className: "jl-link jl-title" }, j.title),
@@ -281,22 +289,51 @@ window.__ModuleLoader__.load({
 		function GreetPane() {
 		  const g = useJson("/api/greetings");
 		  const draft = useTask("draft");
-		  const [copied, setCopied] = React.useState(0);
-		  const copy = t => { navigator.clipboard.writeText(t); setCopied(1); setTimeout(() => setCopied(0), 1500); };
+		  const send = useTask("send");
+		  const [editId, setEditId] = React.useState(0);
+		  const [editText, setEditText] = React.useState("");
+		  const [checked, setChecked] = React.useState({});
+		  const [msg, setMsg] = React.useState("");
+		  React.useEffect(() => { if (send.result || send.error) { g.reload(); setChecked({}); } }, [send.result, send.error]);
+		
+		  const saveEdit = async id => {
+		    const r = await patch("/api/greetings/" + id, { message: editText });
+		    setMsg(r.ok ? "✅ 文案已更新" : "❌ " + r.error);
+		    if (r.ok) { setEditId(0); g.reload(); }
+		  };
+		  const checkedIds = Object.entries(checked).filter(([, v]) => v).map(([k]) => Number(k));
+		  const doSend = async dryRun => {
+		    if (!checkedIds.length) { setMsg("先勾选要发送的文案"); return; }
+		    setMsg(dryRun ? "彩排进行中…" : "发送进行中…（每个 8-15s）");
+		    await send.start({ ids: checkedIds, dry_run: dryRun });
+		  };
+		
 		  return h("div", null,
-		    h("div", { style: { display: "flex", gap: 6, margin: "4px 0 10px" } },
-		      h(Btn, { kind: "accent", disabled: draft.running, onClick: () => draft.start() }, draft.running ? "生成中…" : "生成文案（收藏岗）"),
-		      h(Link, { href: JOBLAI_BASE }, "去 Web 确认发送 →")),
-		    draft.running || draft.result || draft.error ? h("div", { className: "jl-taskbar" },
-		      draft.running ? "⏳ DSH 生成文案中…" : draft.error ? "❌ " + draft.error : "✅ " + summarize.draft(draft.result),
-		      h("div", { className: "jl-log" }, (draft.logs || []).slice(-6).join("\n"))) : null,
-		    copied ? h(Chip, { accent: true }, "已复制") : null,
-		    g.loading ? h(Spin) : (g.data || []).length ? (g.data || []).map(x => h("div", { key: x.id, className: "jl-card" },
-		      h("div", null, h("b", null, x.company || ""), h(Meta, null, " · " + (x.title || "").slice(0, 22) + " " + (x.salary || ""))),
-		      h("div", { style: { margin: "6px 0" } }, x.message),
-		      h("div", { style: { display: "flex", gap: 6 } },
-		        h(Btn, { onClick: () => copy(x.message) }, "复制"),
-		        x.result && x.result !== "草稿" ? h(Chip, null, x.result) : h(Chip, { accent: true }, "草稿")))) : h(Empty, null, "暂无文案——先收藏★岗位，或点上方生成"));
+		    h("div", { style: { display: "flex", gap: 6, margin: "4px 0 10px", flexWrap: "wrap", alignItems: "center" } },
+		      h(Btn, { disabled: draft.running, onClick: () => draft.start() }, draft.running ? "生成中…" : "生成文案（收藏岗）"),
+		      h(Btn, { kind: "accent", disabled: send.running || !checkedIds.length, onClick: () => doSend(false) }, send.running ? "发送中…" : "🚀 发送选中(" + checkedIds.length + ")"),
+		      h(Btn, { disabled: send.running || !checkedIds.length, onClick: () => doSend(true) }, "彩排"),
+		      h(Link, { href: JOBLAI_BASE }, "完整版→")),
+		    msg ? h(Meta, null, msg) : null,
+		    (draft.running || draft.result || draft.error) && draft.logs ? h("div", { className: "jl-taskbar" },
+		      draft.running ? "⏳ 生成中…" : draft.error ? "❌ " + draft.error : "✅ 已生成 " + (draft.result?.saved ?? "") + " 条",
+		      h(LogView, { lines: draft.logs, max: 120 })) : null,
+		    send.running && send.logs ? h("div", { className: "jl-taskbar" }, "⏳ 发送任务：", h(LogView, { lines: send.logs })) : null,
+		    g.loading ? h(Spin) : (g.data || []).length ? (g.data || []).map(x => {
+		      const sent = x.result && x.result !== "草稿";
+		      return h("div", { key: x.id, className: "jl-card", style: sent ? { opacity: 0.55 } : null },
+		        h("div", { style: { display: "flex", gap: 8, alignItems: "baseline" } },
+		          sent ? h(Chip, null, "✓ " + (x.result === "已发送" ? "已发送 " + String(x.sent_at || "").slice(5, 10) : x.result))
+		               : h("label", { style: { display: "flex", gap: 4, alignItems: "center", fontSize: 12, cursor: "pointer" } },
+		                   h("input", { type: "checkbox", checked: !!checked[x.id], onChange: e => setChecked({ ...checked, [x.id]: e.target.checked }), style: { accentColor: "#b4552f" } }), "选中"),
+		          h("b", null, x.company || ""), h(Meta, null, (x.title || "").slice(0, 22) + " " + (x.salary || "")),
+		          !sent ? h("span", { style: { marginLeft: "auto" } }, editId === x.id
+		            ? h(Btn, { onClick: () => saveEdit(x.id) }, "保存")
+		            : h(Btn, { onClick: () => { setEditId(x.id); setEditText(x.message); } }, "✏ 改")) : null),
+		        editId === x.id
+		          ? h("textarea", { className: "jl-input", style: { width: "100%", minHeight: 90, marginTop: 6 }, value: editText, onChange: e => setEditText(e.target.value) })
+		          : h("div", { style: { margin: "6px 0" } }, x.message));
+		    }) : h(Empty, null, "暂无文案——在职位页勾选岗位点「生成文案」，或收藏★后点上方生成"));
 		}
 		
 		function InterviewPane() {
@@ -491,7 +528,7 @@ window.__ModuleLoader__.load({
 		  if (ob.error) return h(Empty, null, "JobLai 不可达：", ob.error);
 		  const S = ob.data.steps;
 		
-		  const stepMeta = [[1, "工作目录"], [2, "求职目标"], [3, "创建简历"], [4, "试抓取"]];
+		  const stepMeta = [[1, "工作目录"], [2, "求职目标"], [3, "上传简历"], [4, "试抓取"]];
 		  return h("div", null,
 		    // 步骤条
 		    h("div", { style: { display: "flex", gap: 4, margin: "2px 0 12px" } },
@@ -510,7 +547,7 @@ window.__ModuleLoader__.load({
 		function WzWelcome({ ob, start }) {
 		  return h("div", null,
 		    h("div", { style: { fontSize: 15, fontWeight: 700, margin: "10px 0 6px" } }, "👋 欢迎使用 JobLai 求职伴侣"),
-		    h("div", { className: "jl-plan" }, "4 步完成初始化（约 10 分钟），之后每天只需要看简报、挑岗位、发招呼：\n1️⃣ 选择求职工作目录\n2️⃣ 和 AI 确定求职目标与策略（生成求职策略卡）\n3️⃣ 创建简历（围绕定位优化，可上传 Word/PDF）\n4️⃣ 抓第一批 JD 并自动匹配打分"),
+		    h("div", { className: "jl-plan" }, "4 步完成初始化（约 10 分钟），之后每天只需要看简报、挑岗位、发招呼：\n1️⃣ 选择求职工作目录\n2️⃣ 和 AI 确定求职目标与策略（生成求职策略卡）\n3️⃣ 上传简历（Word/PDF/md，或让 AI 访谈生成）\n4️⃣ 抓第一批 JD 并自动匹配打分"),
 		    h("div", { style: { display: "flex", gap: 8, marginTop: 14 } },
 		      h(Btn, { kind: "accent", onClick: start }, ob.done ? "重新查看引导" : "开始 →"),
 		      h(Btn, { onClick: async () => { await post("/api/onboarding/skip"); location.reload(); } }, "跳过，我自己摸索")));
@@ -594,12 +631,12 @@ window.__ModuleLoader__.load({
 		    setTimeout(() => setBusy(false), 5000);   // 5s 冷却防连点（后端 60s 幂等兜底）
 		  };
 		
-		  if (ob.steps[3].done) return h("div", null, h("div", { className: "jl-sec" }, "③ 创建简历（围绕你的定位）"), h("div", { className: "jl-plan" }, "✅ 已有核心简历。想优化它？在 DSH 对话里找管家继续协作。"), h(Btn, { onClick: next }, "下一步 →"));
+		  if (ob.steps[3].done) return h("div", null, h("div", { className: "jl-sec" }, "③ 上传简历"), h("div", { className: "jl-plan" }, "✅ 已有核心简历。想优化它？在 DSH 对话里找管家继续协作。"), h(Btn, { onClick: next }, "下一步 →"));
 		
 		  return h("div", null,
-		    h("div", { className: "jl-sec" }, "③ 创建简历（围绕你的定位）"),
+		    h("div", { className: "jl-sec" }, "③ 上传简历（围绕你的定位）"),
 		    mode === 0 ? h("div", null,
-		      h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(1) }, "📄 ", h("b", null, "我已有简历"), h("div", { className: "jl-meta" }, "Word / PDF / 旧版 md——上传解析后存档，再到 DSH 里让 AI 给优化意见")),
+		      h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(1) }, "📄 ", h("b", null, "上传已有简历"), h("div", { className: "jl-meta" }, "Word / PDF / 旧版 md——上传解析预览后存档，再到 DSH 里让 AI 给优化意见")),
 		      h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(3) }, "💬 ", h("b", null, "从零开始（推荐，在 DSH 对话里完成）"), h("div", { className: "jl-meta" }, "AI 逐题访谈 → 初稿 → 协作优化 → 自动存档")),
 		      h("div", { className: "jl-card", style: { cursor: "pointer" }, onClick: () => setMode(2) }, "📋 ", h("b", null, "直接粘贴简历文本"), h("div", { className: "jl-meta" }, "已经有现成文本，贴进来直接存档"))) :
 		    mode === 1 ? h("div", null,
