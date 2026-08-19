@@ -30,6 +30,15 @@ ${body.split('\n').map(l => '\t\t' + l).join('\n')}
 `;
 
 fs.mkdirSync(LIB, { recursive: true });
+
+// 语法门禁：bundle 必须可解析，否则中止（不覆盖部署，保留上一个可用版本）
+try {
+  new Function(bundle.replace('window.__ModuleLoader__.load', 'var __gate ='));
+} catch (e) {
+  console.error('❌ 语法错误，构建中止（未写入产物）:', e.message);
+  process.exit(1);
+}
+
 fs.writeFileSync(path.join(LIB, 'client.js'), bundle, 'utf-8');
 console.log(`构建完成 lib/client.js（${files.length} 个源文件, ${bundle.length} 字符）`);
 

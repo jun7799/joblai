@@ -370,7 +370,7 @@ window.__ModuleLoader__.load({
 		    showSettings ? null : h("div", { className: "jl-dock-body" },
 		      h(ErrBoundary, { key: tab },
 		        tab === "jobs" ? h(JobsPane) : tab === "greet" ? h(GreetPane)
-		          : tab === "interview" ? h(InterviewPane) : h(ResumePane)));
+		          : tab === "interview" ? h(InterviewPane) : h(ResumePane))));
 		}
 		
 		const inject$ = ["slots"];
