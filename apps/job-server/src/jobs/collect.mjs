@@ -146,25 +146,30 @@ export async function runCollect({ config, store, onLog = () => {} }) {
     store.logEvent('collect_done', { keyword, ...stats });
   }
 
-  // ── 采集即补全（参照 boss-hunter auto-daily 一条龙：列表页薪资被安全字体加密，收尾立即开详情页拿真实值+JD）──
+  // ── 采集即补全：全部新岗都开详情页拿真实薪资+JD（每个2-4s，轮上限80防失控）──
   const needFix = store.db.prepare(
     "SELECT COUNT(*) n FROM jobs WHERE first_seen_at IS NOT NULL AND status = '新发现' AND salary_min IS NULL"
   ).get().n;
   if (needFix > 0) {
-    onLog('info', `检测到 ${needFix} 个岗位薪资为加密乱码，开详情页补全真实薪资 + JD（约 ${Math.min(needFix, 25)} 个，每个 2-4s）…`);
-    const fixed = await runEnrich({ config, store, limit: Math.min(needFix, 25), onLog });
+    const enrichN = Math.min(needFix, 80);
+    onLog('info', `检测到 ${needFix} 个岗位待补全（真实薪资+JD），本轮补全 ${enrichN} 个，每个 2-4s（约 ${Math.ceil(enrichN * 3 / 60)} 分钟）…`);
+    const fixed = await runEnrich({ config, store, limit: enrichN, onLog });
     stats.enriched = fixed.fixed;
   } else {
     stats.enriched = 0;
   }
 
-  // ── 采集即匹配：只对本批新岗（已补全 JD）打分，精确传 ids 避免历史无JD岗混入 ──
+  // ── 采集即匹配：本批新岗中「有 JD 详情」的全部打分（没 JD 的不评，避免无依据）──
   stats.matched = 0;
-  const newIds = (stats._newIds || []).slice(0, 20);
+  const newIdsRaw = stats._newIds || [];
+  const newIds = newIdsRaw.length
+    ? store.db.prepare(`SELECT id FROM jobs WHERE id IN (${newIdsRaw.map(() => '?').join(',')}) AND jd_detail != ''`).all(...newIdsRaw).map(r => r.id)
+    : [];
+  const noJd = newIdsRaw.length - newIds.length;
   if (config.match?.auto !== false && newIds.length > 0) {
     try {
       const { runMatch } = await import('./match.mjs');
-      onLog('info', `自动 LLM 匹配：对本批 ${newIds.length} 个新岗位按简历打分（0-100）…`);
+      onLog('info', `自动 LLM 匹配：对本批 ${newIds.length} 个有 JD 的新岗位打分（0-100，分批进行）${noJd > 0 ? `，${noJd} 个无 JD 的跳过（补全失败或超轮上限）` : ''}…`);
       const mr = await runMatch({ config, store, ids: newIds, onLog });
       stats.matched = mr.matched || 0;
     } catch (e) {

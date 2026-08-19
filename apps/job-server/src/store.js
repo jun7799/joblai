@@ -106,11 +106,11 @@ export class Store {
           AND (@fav_only = 0 OR favorite = 1)
           AND (@q = '' OR title LIKE '%' || @q || '%' OR company LIKE '%' || @q || '%')
         ORDER BY
-          CASE WHEN @sort = 'newest' THEN first_seen_at END DESC,
-          CASE WHEN @sort != 'newest' THEN (llm_score IS NULL) END ASC,
-          CASE WHEN @sort != 'newest' THEN llm_score END DESC,
+          -- 时间排序降粒度到「天」：同一天内按 AI 分从高到低（时间只分批次，分数定座次）
+          CASE WHEN @sort = 'newest' THEN substr(first_seen_at, 1, 10) END DESC,
           (llm_score IS NULL) ASC,
           llm_score DESC,
+          CASE WHEN @sort != 'newest' THEN substr(first_seen_at, 1, 10) END DESC,
           score DESC,
           last_seen_at DESC
         LIMIT @limit OFFSET @offset

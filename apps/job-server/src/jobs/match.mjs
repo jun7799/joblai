@@ -16,26 +16,39 @@ export async function runMatch({ config, store, onLog = () => {}, ids = [], limi
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
   onLog('info', `DSH 就绪：${health.model}`);
 
-  // 旧库无 llm_score 列时补列（先于查询）
+  // 分批：每批 15 个连续评估，直到候选清空（覆盖全部而非只挑一批；手动模式受 limit 总量约束）
   try { store.db.exec('ALTER TABLE jobs ADD COLUMN llm_score INTEGER'); } catch {}
   try { store.db.exec("ALTER TABLE jobs ADD COLUMN llm_reason TEXT DEFAULT ''"); } catch {}
-
-  // 候选：指定 id，否则取「新发现」且无 AI 分、**且已有 JD 详情**的岗位——
-  // 无 JD 的评估是无依据的（先补全详情再评估），且优先新采的（避免历史岗霸占名额）
-  let jobs;
-  if (ids.length) {
-    jobs = ids.map(id => store.stmts.getJob.get(Number(id))).filter(Boolean);
-  } else {
-    jobs = store.db.prepare(`
-      SELECT * FROM jobs WHERE status = '新发现' AND llm_score IS NULL AND jd_detail != ''
-      ORDER BY favorite DESC, first_seen_at DESC, score DESC LIMIT ?
-    `).all(Number(limit) || 10);
-    const skipped = store.db.prepare(
-      "SELECT COUNT(*) n FROM jobs WHERE status = '新发现' AND llm_score IS NULL AND jd_detail = ''"
-    ).get().n;
-    if (skipped > 0) onLog('warn', `跳过 ${skipped} 个无 JD 详情的岗位（先「补全详情」再评估，历史岗默认不带JD）`);
+  const BATCH = 15;
+  const cap = ids.length ? Infinity : (Number(limit) || 10);
+  let totalMatched = 0, round = 0;
+  while (totalMatched < cap) {
+    const batchJobs = await pickCandidates({ store, ids, batch: Math.min(BATCH, cap - totalMatched) });
+    if (!batchJobs.length) break;
+    round++;
+    if (round > 1) onLog('info', `第 ${round} 批（${batchJobs.length} 个）…`);
+    const m = await matchOnce({ config, store, dsh, jobs: batchJobs, onLog });
+    totalMatched += m;
+    if (batchJobs.length < BATCH) break;   // 最后一批
   }
-  if (!jobs.length) { onLog('info', '没有待匹配岗位'); return { matched: 0 }; }
+  return { matched: totalMatched, model: health.model };
+}
+
+/** 取一批候选：指定 ids 时按剩余未评分的取 batch 个；否则查库 */
+async function pickCandidates({ store, ids, batch }) {
+  if (ids.length) {
+    // ids 中尚未评分的（本轮已评的 llm_score 已写入，天然去重推进）
+    const marks = ids.map(() => '?').join(',');
+    return store.db.prepare(`SELECT * FROM jobs WHERE id IN (${marks}) AND llm_score IS NULL AND jd_detail != '' ORDER BY id LIMIT ?`).all(...ids, batch);
+  }
+  return store.db.prepare(`
+    SELECT * FROM jobs WHERE status = '新发现' AND llm_score IS NULL AND jd_detail != ''
+    ORDER BY favorite DESC, first_seen_at DESC, score DESC LIMIT ?
+  `).all(batch);
+}
+
+async function matchOnce({ config, store, dsh, jobs, onLog }) {
+  if (!jobs.length) return 0;
 
   const p = config.resume?.path ? path.resolve(ROOT, config.resume.path) : null;
   const resume = p && fs.existsSync(p) ? fs.readFileSync(p, 'utf-8').slice(0, 3500) : '';
@@ -76,5 +89,5 @@ ${JSON.stringify(jobs.map(j => ({ job_id: j.id, 职位: j.title, 公司: j.compa
     onLog('match', `[${r.llm_score}] ${j.company} · ${j.title.slice(0, 18)}：${(r.reason || '').slice(0, 50)}`);
   }
   store.logEvent('llm_match', { matched });
-  return { matched, model: health.model };
+  return matched;
 }
