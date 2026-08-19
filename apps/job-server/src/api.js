@@ -160,15 +160,20 @@ export function createApi({ config, store }) {
     'POST /api/pick-directory': async () => {
       // 弹 Windows 原生「选择文件夹」对话框（异步执行不阻塞服务；浏览器拿不到绝对路径，只能后端弹）
       const { execFile } = await import('node:child_process');
+      const pathMod = await import('node:path');
+      const PS_EXE = pathMod.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const ps = `Add-Type -AssemblyName System.Windows.Forms | Out-Null;` +
         `$d = New-Object System.Windows.Forms.FolderBrowserDialog;` +
         `$d.Description = '选择 JobLai 求职工作目录';` +
         `$d.ShowNewFolderButton = $true;` +
         `if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`;
       return await new Promise(resolve => {
-        execFile('powershell', ['-NoProfile', '-STA', '-Command', ps], { encoding: 'utf-8', timeout: 300_000, windowsHide: true }, (err, stdout) => {
+        execFile(PS_EXE, ['-NoProfile', '-STA', '-Command', ps], { encoding: 'utf-8', timeout: 300_000, windowsHide: true }, (err, stdout, stderr) => {
           const dir = String(stdout || '').trim();
-          resolve(dir && !err ? { ok: true, dir } : { ok: false, error: err ? '对话框取消或失败' : '未选择' });
+          if (dir && !err) return resolve({ ok: true, dir });
+          // 空输出且无错误 = 用户点了取消；有 err = 环境问题（带细节回传便于诊断）
+          const cancelled = !dir && (!err || err.killed === false && !stderr);
+          resolve({ ok: false, error: cancelled ? '未选择' : `${err ? err.message + ' ' : ''}${String(stderr || '').slice(0, 120)}`.trim() || '未选择' });
         });
       });
     },
