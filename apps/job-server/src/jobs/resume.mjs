@@ -83,9 +83,15 @@ ${hasJd ? '目标 JD：\n' + String(answers.target_jd).trim().slice(0, 2500) : '
   return { id, name: `${title}_${stamp}` };
 }
 
-/** 导入已有简历（粘贴 md 内容存档） */
+/** 导入已有简历（粘贴 md 内容存档）——幂等：同内容 10 分钟内重复导入返回已存档案 */
+let _lastImport = null;   // { hash, id, at }
 export function importResume({ store, name, content, category = '导入' } = {}) {
   if (!content || content.trim().length < 50) throw new Error('简历内容太短（<50 字）');
+  // 幂等兜底（防双击/重试重复建档）
+  const hash = content.length + ':' + content.slice(0, 100) + ':' + content.slice(-50);
+  if (_lastImport && _lastImport.hash === hash && Date.now() - _lastImport.at < 600_000) {
+    return { id: _lastImport.id, name: _lastImport.name, deduped: true };
+  }
   fs.mkdirSync(RESUME_DIR, { recursive: true });
   const title = (name || '导入简历').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
   const stamp = new Date().toISOString().slice(0, 10);
@@ -95,6 +101,7 @@ export function importResume({ store, name, content, category = '导入' } = {})
   const mdPath = path.join(RESUME_DIR, `${id}_${title}_${stamp}.md`);
   fs.writeFileSync(mdPath, content, 'utf-8');
   store.db.prepare('UPDATE resumes SET path = ? WHERE id = ?').run(mdPath, id);
+  _lastImport = { hash, id, at: Date.now(), name: `${title}_${stamp}` };
   return { id, name: `${title}_${stamp}` };
 }
 

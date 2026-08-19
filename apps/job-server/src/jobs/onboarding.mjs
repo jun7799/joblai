@@ -118,8 +118,14 @@ export function markFirstCollect() {
   return saveOnboarding({ goal: { ...(ob.goal || {}), firstCollectDone: true } });
 }
 
-/** DSH 预填会话桥：建会话+发开场 prompt（简历协作/定位深聊），返回跳转指引 */
+/** DSH 预填会话桥：建会话+发开场 prompt（简历协作/定位深聊），返回跳转指引
+ *  幂等：同 task 60s 内重复调用返回上一次会话（防连点建多会话） */
+const _lastLaunch = {};   // task → { sid, at }
 export async function launchDshTask({ config, task, context = '' }) {
+  const prev = _lastLaunch[task];
+  if (prev && Date.now() - prev.at < 60_000) {
+    return { ok: true, sessionId: prev.sid, url: 'http://127.0.0.1:3080', hint: '该会话刚刚已发起（60 秒内不重复创建），打开 DSH 点左侧第一个会话继续' };
+  }
   const dsh = new DshClient(config.dsh?.base);
   const health = await dsh.health();
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
@@ -139,6 +145,7 @@ ${context ? '\n用户上下文：' + context : ''}`,
   };
   const created = await dsh.call('session.create', { title: titles[task] || 'JobLai' });
   const sid = created.sessionId || created.id;
+  _lastLaunch[task] = { sid, at: Date.now() };
   await dsh.call('session.prompt', {
     sessionId: sid, mode: 'queue',
     content: [{ type: 'text', text: prompts[task] || String(context || '') }],
