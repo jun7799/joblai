@@ -158,7 +158,7 @@ export function createApi({ config, store }) {
     // ── v2 引导向导 ──
     'GET /api/onboarding': async () => onboardingState({ config, store }),
     'POST /api/onboarding/workspace': async (q, p, body) => {
-      try { setWorkspace(body?.dir); return { ok: true, ...onboardingState({ config: { ...config, onboarding: { ...(config.onboarding || {}), workspace: body?.dir } } }, store) }; }
+      try { setWorkspace(body?.dir); config.onboarding = { ...(config.onboarding || {}), workspace: body?.dir }; return { ok: true, ...onboardingState({ config, store }) }; }
       catch (e) { return { ok: false, error: e.message }; }
     },
     'POST /api/onboarding/skip': async () => { saveOnboarding({ skipped: true }); config.onboarding = { ...(config.onboarding || {}), skipped: true }; return { ok: true }; },
