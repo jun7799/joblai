@@ -517,18 +517,29 @@ window.__ModuleLoader__.load({
 		function WzDir({ ob, next }) {
 		  const [dir, setDir] = React.useState(ob.workspace || "");
 		  const [msg, setMsg] = React.useState("");
+		  const [picking, setPicking] = React.useState(false);
 		  const save = async () => {
 		    setMsg("保存中…");
 		    const r = await post("/api/onboarding/workspace", { dir: dir.trim() });
-		    setMsg(r.ok ? "✅ 已设置" : "❌ " + r.error);
+		    setMsg(r.ok ? "✅ 已设置（DSH 已建/复用对应工作区）" : "❌ " + r.error);
 		    if (r.ok) setTimeout(next, 600);
+		  };
+		  const pick = async () => {
+		    if (picking) return;
+		    setPicking(true); setMsg("已弹出选择窗口，请在对话框中选择文件夹…");
+		    const r = await post("/api/pick-directory");
+		    if (r.ok) { setDir(r.dir); setMsg("✅ 已选择，点「就用这个」确认"); }
+		    else setMsg(r.error === '未选择' ? "" : "❌ " + r.error);
+		    setPicking(false);
 		  };
 		  return h("div", null,
 		    h("div", { className: "jl-sec" }, "① 求职工作目录"),
-		    h("div", { className: "jl-plan" }, "简历、职位库、面试记录等所有数据都存这个目录（本地，不上传）。默认用 JobLai 自带目录即可，也可以改成你自己的求职文件夹。"),
-		    h("input", { className: "jl-input", style: { width: "100%", marginTop: 8 }, value: dir, onChange: e => setDir(e.target.value) }),
+		    h("div", { className: "jl-plan" }, "简历、职位库、面试记录等所有数据都存这个目录（本地，不上传）。可以点「浏览」在弹出的窗口里选，或直接用下面默认目录。"),
+		    h("div", { style: { display: "flex", gap: 6, marginTop: 8 } },
+		      h("input", { className: "jl-input", style: { flex: 1 }, value: dir, onChange: e => setDir(e.target.value) }),
+		      h(Btn, { disabled: picking, onClick: pick }, picking ? "…" : "📂 浏览")),
 		    h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 10 } },
-		      h(Btn, { kind: "accent", onClick: save }, "就用这个"),
+		      h(Btn, { kind: "accent", disabled: picking, onClick: save }, "就用这个"),
 		      h(Meta, null, msg)));
 		}
 		

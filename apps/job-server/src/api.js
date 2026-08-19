@@ -157,6 +157,21 @@ export function createApi({ config, store }) {
 
     // ── v2 引导向导 ──
     'GET /api/onboarding': async () => onboardingState({ config, store }),
+    'POST /api/pick-directory': async () => {
+      // 弹 Windows 原生「选择文件夹」对话框（异步执行不阻塞服务；浏览器拿不到绝对路径，只能后端弹）
+      const { execFile } = await import('node:child_process');
+      const ps = `Add-Type -AssemblyName System.Windows.Forms | Out-Null;` +
+        `$d = New-Object System.Windows.Forms.FolderBrowserDialog;` +
+        `$d.Description = '选择 JobLai 求职工作目录';` +
+        `$d.ShowNewFolderButton = $true;` +
+        `if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`;
+      return await new Promise(resolve => {
+        execFile('powershell', ['-NoProfile', '-STA', '-Command', ps], { encoding: 'utf-8', timeout: 300_000, windowsHide: true }, (err, stdout) => {
+          const dir = String(stdout || '').trim();
+          resolve(dir && !err ? { ok: true, dir } : { ok: false, error: err ? '对话框取消或失败' : '未选择' });
+        });
+      });
+    },
     'POST /api/onboarding/workspace': async (q, p, body) => {
       try {
         const ob = await setWorkspaceAsync(body?.dir, { dshBase: config.dsh?.base });
