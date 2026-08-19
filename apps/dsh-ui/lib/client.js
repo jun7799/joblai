@@ -403,6 +403,14 @@ window.__ModuleLoader__.load({
 		  React.useEffect(() => { try { localStorage.setItem(LS.open, open ? "1" : "0"); } catch {} }, [open]);
 		  React.useEffect(() => { try { localStorage.setItem(LS.tab, tab); } catch {} }, [tab]);
 		
+		  // dock 与 DSH 布局联动：展开时 DSH 应用区整体右收（body 动态 padding），拖动实时同步；
+		  // 同 DOM 前提下的"挤压式"侧栏——聊天区不再被覆盖
+		  React.useEffect(() => {
+		    document.body.style.paddingRight = open ? width + "px" : "";
+		    document.body.style.transition = "padding-right .15s ease";
+		    return () => { document.body.style.paddingRight = ""; };
+		  }, [open, width]);
+		
 		  const startDrag = down => {
 		    down.preventDefault();
 		    setDragging(true);
