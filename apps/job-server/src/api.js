@@ -10,7 +10,7 @@ import { runInterviewPrep, runInterviewReview } from './jobs/interview.mjs';
 import { runMatch } from './jobs/match.mjs';
 import { runResumeGenerate, importResume, setCoreResume, INTERVIEW_QUESTIONS } from './jobs/resume.mjs';
 import { readStrategy, writeStrategy, STRATEGY_FIELDS } from './jobs/strategy.mjs';
-import { onboardingState, saveOnboarding, setWorkspace, runGoalAdvisor, markFirstCollect, launchDshTask, parseResumeFile } from './jobs/onboarding.mjs';
+import { onboardingState, saveOnboarding, setWorkspaceAsync, runGoalAdvisor, markFirstCollect, launchDshTask, parseResumeFile } from './jobs/onboarding.mjs';
 import { DshClient } from './dsh/client.js';
 
 export function createApi({ config, store }) {
@@ -158,7 +158,11 @@ export function createApi({ config, store }) {
     // ── v2 引导向导 ──
     'GET /api/onboarding': async () => onboardingState({ config, store }),
     'POST /api/onboarding/workspace': async (q, p, body) => {
-      try { setWorkspace(body?.dir); config.onboarding = { ...(config.onboarding || {}), workspace: body?.dir }; return { ok: true, ...onboardingState({ config, store }) }; }
+      try {
+        const ob = await setWorkspaceAsync(body?.dir, { dshBase: config.dsh?.base });
+        config.onboarding = { ...(config.onboarding || {}), ...ob };
+        return { ok: true, ...onboardingState({ config, store }) };
+      }
       catch (e) { return { ok: false, error: e.message }; }
     },
     'POST /api/onboarding/skip': async () => { saveOnboarding({ skipped: true }); config.onboarding = { ...(config.onboarding || {}), skipped: true }; return { ok: true }; },

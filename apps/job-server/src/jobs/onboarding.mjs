@@ -50,11 +50,19 @@ export function saveOnboarding(patch) {
   return cfg.onboarding;
 }
 
-/** 步骤①：设置工作目录 */
-export function setWorkspace(dir) {
+/** 步骤①：设置工作目录 + 在 DSH 建同名工作区（JobLai 会话全部归入，保持 DSH 会话列表整洁） */
+export async function setWorkspaceAsync(dir, { dshBase }) {
   if (!dir || dir.length < 3) throw new Error('目录路径太短');
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { throw new Error('目录创建失败: ' + e.message); }
-  return saveOnboarding({ workspace: dir });
+  const patch = { workspace: dir };
+  if (dshBase) {
+    try {
+      const dsh = new DshClient(dshBase);
+      const r = await dsh.call('workspace.create', { path: dir });
+      patch.dshWorkspaceId = r.workspace.workspaceId;
+    } catch (e) { /* DSH 未启动/不可用：不阻塞向导，launch 时补建 */ }
+  }
+  return saveOnboarding(patch);
 }
 
 /** 步骤③：定位顾问——读核心简历+表单 → DSH 生成求职策略卡，并预填采集关键词/城市 */
@@ -129,6 +137,18 @@ export async function launchDshTask({ config, task, context = '' }) {
   const dsh = new DshClient(config.dsh?.base);
   const health = await dsh.health();
   if (!health.ok) throw new Error('DSH 不可用: ' + health.hint);
+
+  // 会话归属 JobLai 工作区（无则按工作目录补建）——保持 DSH 主列表整洁
+  let wsId = config.onboarding?.dshWorkspaceId;
+  if (!wsId) {
+    try {
+      const dir = config.onboarding?.workspace || path.join(ROOT, 'data');
+      const r = await dsh.call('workspace.create', { path: dir });
+      wsId = r.workspace.workspaceId;
+      saveOnboarding({ dshWorkspaceId: wsId });
+      config.onboarding = { ...(config.onboarding || {}), dshWorkspaceId: wsId };
+    } catch { /* 工作区失败不阻塞会话发起 */ }
+  }
   const titles = {
     resume: '简历协作（JobLai 引导）',
     goal: '求职定位深聊（JobLai 引导）',
@@ -143,7 +163,7 @@ ${context ? '\n用户上下文：' + context : ''}`,
     goal: `用户从 JobLai 跳转过来，想和你深入讨论求职定位与策略。背景：${context || '（无）'}。
 请以资深职业顾问身份：先了解他的经历亮点与约束（城市/薪资/行业偏好），挑战他的假设，最后收敛出：一句话定位、3个目标岗位方向、投递优先级。结论请清晰分点。`,
   };
-  const created = await dsh.call('session.create', { title: titles[task] || 'JobLai' });
+  const created = await dsh.call('session.create', { title: titles[task] || 'JobLai', ...(wsId ? { workspaceId: wsId } : {}) });
   const sid = created.sessionId || created.id;
   _lastLaunch[task] = { sid, at: Date.now() };
   await dsh.call('session.prompt', {
