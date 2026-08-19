@@ -33,7 +33,7 @@ function StrategyPane() {
     }
     const r = await post("/api/strategy", body);
     setMsg(r.ok ? "✅ 已保存并即时生效" : "❌ " + r.error);
-    if (r.ok) setTimeout(() => setMsg(""), 4000);
+    if (r.ok) { try { window.dispatchEvent(new Event("joblai-strategy-saved")); } catch {} setTimeout(() => setMsg(""), 4000); }
   };
 
   return h("div", null,

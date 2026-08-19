@@ -432,7 +432,7 @@ window.__ModuleLoader__.load({
 		    }
 		    const r = await post("/api/strategy", body);
 		    setMsg(r.ok ? "✅ 已保存并即时生效" : "❌ " + r.error);
-		    if (r.ok) setTimeout(() => setMsg(""), 4000);
+		    if (r.ok) { try { window.dispatchEvent(new Event("joblai-strategy-saved")); } catch {} setTimeout(() => setMsg(""), 4000); }
 		  };
 		
 		  return h("div", null,
@@ -618,12 +618,27 @@ window.__ModuleLoader__.load({
 		  const collect = useTask("collect");
 		  const cdp = useJson("/api/cdp-status");
 		  const cfg = useJson("/api/config");
+		  const st = useJson("/api/strategy");
+		  const [showCfg, setShowCfg] = React.useState(false);
+		  React.useEffect(() => {
+		    const refresh = () => { cfg.reload(); st.reload(); };
+		    window.addEventListener("joblai-strategy-saved", refresh);
+		    return () => window.removeEventListener("joblai-strategy-saved", refresh);
+		  }, []);
+		  const s = st.data?.strategy;
+		  const kwN = (cfg.data?.keywords || []).length, cityN = (cfg.data?.cities || []).length;
+		  const est = s ? (s.max_per_city * Math.min(cityN, 3) * Math.min(kwN, 3)) : 0;
 		  return h("div", null,
 		    h("div", { className: "jl-sec" }, "④ 试抓取与匹配"),
-		    h("div", { className: "jl-plan" }, "抓第一批 JD（自动补全真实薪资+JD全文+AI匹配打分，约 3-5 分钟）。需要你的 Chrome 已开远程调试并登录 Boss 直聘。"),
-		    h("div", { style: { margin: "8px 0" } },
+		    h("div", { className: "jl-plan" }, "抓第一批 JD（自动补全真实薪资+JD全文+AI匹配打分）。需要你的 Chrome 已开远程调试并登录 Boss 直聘。"),
+		    h("div", { style: { margin: "8px 0", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" } },
 		      h(Chip, { accent: true }, "Chrome CDP " + (cdp.loading ? "?" : cdp.data?.ok ? "✅" : "❌ 未连接")),
-		      h(Meta, null, "关键词：" + (cfg.data?.keywords || []).join("、"))),
+		      cfg.data ? h(Meta, null, `${(cfg.data.keywords || []).join("、")} × ${(cfg.data.cities || []).join("、")}${s ? " · 上限" + s.max_per_city + "/城 · 预计约 " + est + " 条（补全+匹配约 " + Math.max(2, Math.ceil(est * 3.5 / 60)) + " 分钟）" : ""}`) : null),
+		    // 策略配置（默认收起）
+		    h("div", { style: { border: "1px solid rgba(255,255,255,.1)", borderRadius: 9, margin: "8px 0" } },
+		      h("button", { className: "jl-tab", style: { width: "100%", textAlign: "left" }, onClick: () => setShowCfg(!showCfg) },
+		        (showCfg ? "▾" : "▸") + " ⚙ 抓取策略（关键词/城市/上限/排除词，点此" + (showCfg ? "收起" : "展开修改") + "）"),
+		      showCfg ? h("div", { style: { padding: "4px 10px 10px" }, key: String(st.data?.strategy?.keywords) }, h(StrategyPane)) : null),
 		    h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
 		      h(Btn, { kind: "accent", disabled: collect.running || !cdp.data?.ok, onClick: () => collect.start() }, collect.running ? "抓取中…" : "🚀 抓一轮试试"),
 		      ob.steps[4].done || collect.result ? h(Btn, { kind: "accent", onClick: done }, "完成，开始使用 →") : null),
