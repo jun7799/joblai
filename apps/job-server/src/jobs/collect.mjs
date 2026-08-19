@@ -160,8 +160,8 @@ export async function runCollect({ config, store, onLog = () => {} }) {
   if (config.match?.auto !== false && stats.new > 0) {
     try {
       const { runMatch } = await import('./match.mjs');
-      onLog('info', `自动 LLM 匹配：对 ${Math.min(stats.new, 10)} 个新岗位按简历打分（0-100）…`);
-      const mr = await runMatch({ config, store, limit: Math.min(stats.new, 10), onLog });
+      onLog('info', `自动 LLM 匹配：对 ${Math.min(stats.new, 20)} 个新岗位按简历打分（0-100）…`);
+      const mr = await runMatch({ config, store, limit: Math.min(stats.new, 20), onLog });
       stats.matched = mr.matched || 0;
     } catch (e) {
       onLog('warn', `自动匹配失败（不影响采集结果）：${e.message.slice(0, 100)}`);
