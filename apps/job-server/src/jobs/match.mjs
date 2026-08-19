@@ -20,15 +20,20 @@ export async function runMatch({ config, store, onLog = () => {}, ids = [], limi
   try { store.db.exec('ALTER TABLE jobs ADD COLUMN llm_score INTEGER'); } catch {}
   try { store.db.exec("ALTER TABLE jobs ADD COLUMN llm_reason TEXT DEFAULT ''"); } catch {}
 
-  // 候选：指定 id，否则取「新发现」且无 AI 分的岗位（规则分仅内部排序兜底）
+  // 候选：指定 id，否则取「新发现」且无 AI 分、**且已有 JD 详情**的岗位——
+  // 无 JD 的评估是无依据的（先补全详情再评估），且优先新采的（避免历史岗霸占名额）
   let jobs;
   if (ids.length) {
     jobs = ids.map(id => store.stmts.getJob.get(Number(id))).filter(Boolean);
   } else {
     jobs = store.db.prepare(`
-      SELECT * FROM jobs WHERE status = '新发现' AND llm_score IS NULL
-      ORDER BY favorite DESC, score DESC, first_seen_at DESC LIMIT ?
+      SELECT * FROM jobs WHERE status = '新发现' AND llm_score IS NULL AND jd_detail != ''
+      ORDER BY favorite DESC, first_seen_at DESC, score DESC LIMIT ?
     `).all(Number(limit) || 10);
+    const skipped = store.db.prepare(
+      "SELECT COUNT(*) n FROM jobs WHERE status = '新发现' AND llm_score IS NULL AND jd_detail = ''"
+    ).get().n;
+    if (skipped > 0) onLog('warn', `跳过 ${skipped} 个无 JD 详情的岗位（先「补全详情」再评估，历史岗默认不带JD）`);
   }
   if (!jobs.length) { onLog('info', '没有待匹配岗位'); return { matched: 0 }; }
 

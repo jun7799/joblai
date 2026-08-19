@@ -95,6 +95,7 @@ export async function runCollect({ config, store, onLog = () => {} }) {
 
       try {
         let n = 0;
+        const newIds = stats._newIds || (stats._newIds = []);
         for (const raw of rawJobs.slice(0, maxPerCity)) {
           if (!raw.url) continue;
           // 策略：标题排除词（如 硬件/实习/外包）
@@ -110,6 +111,8 @@ export async function runCollect({ config, store, onLog = () => {} }) {
               exp, edu, tags: raw.tags, score: s.score, score_reason: s.score_reason,
             });
             stats.new++;
+            const added = store.stmts.getJobByUrl.get(raw.url);
+            if (added) newIds.push(added.id);   // 记录本批新岗 id，供自动匹配精确圈定
           } else {
             // 列表页薪资可能被 Boss 安全字体加密成乱码——不覆盖已验证的旧薪资；
             // 已打招呼等状态也绝不回退
@@ -155,17 +158,19 @@ export async function runCollect({ config, store, onLog = () => {} }) {
     stats.enriched = 0;
   }
 
-  // ── 采集即匹配：JD 详情在手，LLM 百分制打分（config.match.auto 默认开）──
+  // ── 采集即匹配：只对本批新岗（已补全 JD）打分，精确传 ids 避免历史无JD岗混入 ──
   stats.matched = 0;
-  if (config.match?.auto !== false && stats.new > 0) {
+  const newIds = (stats._newIds || []).slice(0, 20);
+  if (config.match?.auto !== false && newIds.length > 0) {
     try {
       const { runMatch } = await import('./match.mjs');
-      onLog('info', `自动 LLM 匹配：对 ${Math.min(stats.new, 20)} 个新岗位按简历打分（0-100）…`);
-      const mr = await runMatch({ config, store, limit: Math.min(stats.new, 20), onLog });
+      onLog('info', `自动 LLM 匹配：对本批 ${newIds.length} 个新岗位按简历打分（0-100）…`);
+      const mr = await runMatch({ config, store, ids: newIds, onLog });
       stats.matched = mr.matched || 0;
     } catch (e) {
       onLog('warn', `自动匹配失败（不影响采集结果）：${e.message.slice(0, 100)}`);
     }
   }
+  delete stats._newIds;
   return stats;
 }

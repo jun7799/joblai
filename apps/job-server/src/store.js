@@ -109,6 +109,8 @@ export class Store {
           CASE WHEN @sort = 'newest' THEN first_seen_at END DESC,
           CASE WHEN @sort != 'newest' THEN (llm_score IS NULL) END ASC,
           CASE WHEN @sort != 'newest' THEN llm_score END DESC,
+          (llm_score IS NULL) ASC,
+          llm_score DESC,
           score DESC,
           last_seen_at DESC
         LIMIT @limit OFFSET @offset
