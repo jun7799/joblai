@@ -19,9 +19,10 @@ function writeConfig(cfg) {
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', 'utf-8');
 }
 
-/** 向导状态：步骤完成与否实时检测（简历存在性/关键词就绪等），持久化只存用户输入 */
+/** 向导状态：步骤完成与否实时检测（简历存在性/关键词就绪等），持久化只存用户输入
+ *  磁盘优先：saveOnboarding 系列写盘后内存 config 可能滞后，读盘保证前端拿到最新 */
 export function onboardingState({ config, store }) {
-  const ob = config.onboarding || {};
+  const ob = readConfig().onboarding || config.onboarding || {};
   try { store.db.exec("ALTER TABLE resumes ADD COLUMN html_path TEXT DEFAULT ''"); } catch {}
   const hasCore = !!store.db.prepare('SELECT id FROM resumes WHERE is_core = 1').get()
     || !!(config.resume?.path && fs.existsSync(config.resume.path));
@@ -118,6 +119,9 @@ ${resumeText ? '候选人简历：\n' + resumeText : '（候选人暂未提供�
   const cfg = readConfig();
   cfg.search = { ...(cfg.search || {}), keywords: (card.keywords || []).slice(0, 3), cities: (card.cities || []).slice(0, 3) };
   writeConfig(cfg);
+  // 同步内存 config（采集等模块读的是内存对象，不同步则用旧关键词）
+  config.onboarding = { ...(config.onboarding || {}), goal: ob.goal };
+  config.search = cfg.search;
   onLog('done', `策略卡已生成；采集关键词已预填：${card.keywords.join('、')}`);
   return { goal: ob.goal };
 }
