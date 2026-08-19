@@ -1,20 +1,28 @@
-// 重设工作目录触发 rename + 验证归属会话
-const B = 'http://127.0.0.1:8601';
-const r1 = await (await fetch(B + '/api/onboarding/workspace', {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ dir: 'D:\\求职\\求职助手\\data' })
-})).json();
-console.log('重设目录:', r1.ok ? 'OK' : r1.error);
-
-const call = async (method, payload = {}) => {
-  const rpcId = 'w-' + Date.now().toString(36);
-  const res = await fetch('http://127.0.0.1:3080/api/' + method, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'client-request', rpcId, method, payload }) });
-  return (await res.json()).result;
+const B = 'http://localhost:3456';
+const ev = async (tid, js) => {
+  const r = await fetch(`${B}/eval?target=${tid}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: js });
+  return (await r.json()).value;
 };
-const list = await call('workspace.list', {});
-if (list.ok) {
-  const ws = list.value.items.find(w => w.path.includes('求职助手'));
-  console.log('工作区:', ws ? `「${ws.title}」 会话数=${ws.sessionIds.length}` : '未找到');
-}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const targets = await (await fetch(B + '/targets')).json();
+let tid = (targets.find(t => (t.url || '').includes('127.0.0.1:8601')) || {}).targetId;
+if (tid) await fetch(`${B}/navigate?target=${tid}&url=${encodeURIComponent('http://127.0.0.1:8601?t=' + Date.now())}`);
+else { const tab = await (await fetch(B + '/new?url=' + encodeURIComponent('http://127.0.0.1:8601'))).json(); tid = tab.targetId; }
+await sleep(3000);
+
+const r = await ev(tid, `(() => JSON.stringify({
+  tabs: Array.from(document.querySelectorAll('.tab-btn')).map(b => b.innerText),
+  activePage: document.querySelector('.tab-page.on')?.id,
+  jobsHasTable: !!document.querySelector('#tab-jobs table')
+}))()`);
+console.log('8601 tab 化:', r);
+
+await ev(tid, "showTab('greet')");
+await sleep(300);
+const r2 = await ev(tid, `(() => JSON.stringify({
+  greetOn: document.getElementById('tab-greet').classList.contains('on'),
+  jobsOff: !document.getElementById('tab-jobs').classList.contains('on'),
+  greetItems: document.querySelectorAll('#tab-greet .greet-item').length
+}))()`);
+console.log('切换测试:', r2);

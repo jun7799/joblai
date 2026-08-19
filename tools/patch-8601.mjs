@@ -1,85 +1,107 @@
-// 8601 勾选生成+文案编辑+已发送置灰（普通字符串拼接，避免模板转义地狱）
+// 8601 一次性 tab 化重排（基于已恢复的稳定版，按真实区块顺序）
 import fs from 'node:fs';
 const f = 'apps/job-web/index.html';
 let s = fs.readFileSync(f, 'utf-8');
-const rep = (a, b) => { if (!s.includes(a)) { console.log('未命中:', a.slice(0, 60)); return false; } s = s.replace(a, b); return true; };
 
-// 1. state 加 picked
-rep('const state = { page: 1, pageSize: 50, total: 0 };',
-    'const state = { page: 1, pageSize: 50, total: 0, picked: {} };');
+// ── 1. CSS ──
+s = s.replace('details.box{', `.tab-nav{display:flex;gap:2px;padding:0 22px;border-bottom:1px solid var(--line);margin-top:8px}
+.tab-btn{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;padding:9px 16px;font-size:13.5px;color:var(--ink-3);cursor:pointer}
+.tab-btn:hover{color:var(--ink-2)}
+.tab-btn.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.tab-page{display:none}
+.tab-page.on{display:block}
+details.box{`);
 
-// 2. 职位行加勾选（在★前插一列）
-rep('    <tr>\n      <td><span class="fav ${j.favorite?\'on\':\'\'}"',
-    '    <tr>\n      <td>${j.status === \'新发现\' ? `<input type="checkbox" ${state.picked[j.id]?\'checked\':\'\'} onchange="togglePick(${j.id}, this.checked)" style="accent-color:var(--accent)" title="勾选生成打招呼文案">` : \'\'}</td>\n      <td><span class="fav ${j.favorite?\'on\':\'\'}"');
-rep('<th style="width:34px">★</th><th style="width:52px">AI匹配</th>',
-    '<th style="width:30px">✍</th><th style="width:34px">★</th><th style="width:52px">AI匹配</th>');
-// 空数据 colspan 10→11
-rep("暂无数据——点右上「采集一轮」试试</td></tr>';",
-    "暂无数据——点右上「采集一轮」试试</td></tr>';");
+// ── 2. 提取五个 details 的内部内容 ──
+const grab = id => {
+  const m = s.match(new RegExp(`<details class="box" id="${id}"[^>]*>[\\s\\S]*?<summary>[^<]*(<span[^>]*>[\\s\\S]*?</span>)?</summary>([\\s\\S]*?)</details>`));
+  if (!m) throw new Error('未抓到 ' + id);
+  return m[2];
+};
+const inner = {
+  strategy: grab('strategyBox'),
+  resume: grab('resumeBox'),
+  greet: grab('greetBox'),
+  iv: grab('ivBox'),
+  funnel: grab('funnelBox'),
+};
+// 删除五个 details 块
+s = s.replace(new RegExp(`<details class="box" id="strategyBox"[\\s\\S]*?</details>\\n?`, 'g'), '');
+s = s.replace(new RegExp(`<details class="box" id="resumeBox"[\\s\\S]*?</details>\\n?`, 'g'), '');
+s = s.replace(new RegExp(`<details class="box" id="greetBox"[\\s\\S]*?</details>\\n?`, 'g'), '');
+s = s.replace(new RegExp(`<details class="box" id="ivBox"[\\s\\S]*?</details>\\n?`, 'g'), '');
+s = s.replace(new RegExp(`<details class="box" id="funnelBox"[\\s\\S]*?</details>\\n?`, 'g'), '');
 
-// 3. 勾选逻辑与生成按钮
-rep('function toast(',
-    [
-      'function togglePick(id, v){ state.picked[id]=v; renderPickBar(); }',
-      'function pickedIds(){ return Object.entries(state.picked).filter(([,v])=>v).map(([k])=>Number(k)); }',
-      'function renderPickBar(){',
-      '  const n = pickedIds().length;',
-      '  const bar = document.getElementById(\'pickBar\');',
-      '  if (!bar) return;',
-      '  bar.style.display = n ? \'\' : \'none\';',
-      '  bar.innerHTML = n ? `已选 ${n} 个岗位 <button class="primary sm" onclick="genPicked()" ${n>10?\'disabled title="最多10个/批"\':\'\'}>✍ 生成打招呼文案${n>10?\'（超10上限）\':\'\'}</button> <button class="sm" onclick="clearPick()">取消选择</button>` : \'\';',
-      '}',
-      'async function genPicked(){',
-      '  const ids = pickedIds().slice(0, 10);',
-      '  if (!ids.length) return;',
-      '  clearPick();',
-      '  await runTask(\'/api/greet-draft\', \'文案生成\', { ids });',
-      '}',
-      'function clearPick(){ state.picked = {}; renderPickBar(); load(); }',
-      'function toast(',
-    ].join('\n'));
-rep('<div class="filters">',
-    '<div id="pickBar" style="display:none;margin:10px 22px 0;border:1px solid rgba(180,85,47,.4);background:var(--accent-bg);border-radius:10px;padding:8px 14px;font-size:12.5px"></div>\n\n<div class="filters">');
+// ── 3. 提取 collect-box 与 pickBar ──
+const cb = s.match(/<div class="collect-box" id="collectBox">[\s\S]*?<\/div>\n/);
+const collectBoxHtml = cb ? cb[0] : '<div class="collect-box" id="collectBox"></div>';
+if (cb) s = s.replace(cb[0], '');
+const pb = s.match(/<div id="pickBar"[^>]*><\/div>\n?/);
+const pickBarHtml = pb ? pb[0] : '<div id="pickBar" style="display:none"></div>';
+if (pb) s = s.replace(pb[0], '');
 
-// 4. 文案编辑 + 已发送置灰禁选（替换 loadGreetings 的渲染）
-const oldRender = s.match(/  \$\('#greetList'\)\.innerHTML = gs\.length[\s\S]*?暂无文案——先收藏★岗位，或点上方生成<\/div>';/);
-if (oldRender) {
-  const newRender = [
-    '  $(\'#greetList\').innerHTML = gs.length ? gs.map(g=>{',
-    '    const sent = g.result && g.result !== \'草稿\';',
-    '    return `',
-    '    <div class="greet-item" style="${sent?\'opacity:.6\':\'\'}">',
-    '      <div class="greet-head">',
-    '        <input type="checkbox" class="greet-cb" value="${g.id}" style="accent-color:var(--accent)" ${sent?\'disabled\':\'\'}>',
-    '        <b>${esc(g.company||\'\')}</b> · ${esc((g.title||\'\').slice(0,26))} <span class="salary">${esc(g.salary||\'\')}</span>',
-    '        ${sent ? `<span class="iv-tag" style="color:var(--ok)">✓ ${esc(g.result)} ${g.sent_at?esc(g.sent_at.slice(5,10)):\'\'}</span>` : \'<span class="iv-tag" style="color:var(--accent)">草稿</span>\'}',
-    '        ${sent?\'\':`<button class="sm" onclick="editGreet(${g.id})">✏ 改</button>`}',
-    '      </div>',
-    '      <div class="greet-msg" id="gm-${g.id}">${esc(g.message)}</div>',
-    '    </div>`}).join(\'\') : \'<div style="color:var(--ink-3);padding:8px 0">暂无文案——职位列表勾选岗位点「生成文案」，或收藏★后生成</div>\';',
-  ].join('\n');
-  s = s.replace(oldRender[0], newRender);
-  console.log('文案渲染替换 OK');
-} else console.log('文案渲染未命中');
+// ── 4. 重组：setup-bar 后插 tab-nav + collect-box；tab-jobs 包住 filters+table+pager ──
+s = s.replace('<div class="setup-bar" id="setupBar" style="display:none"></div>',
+  `<div class="setup-bar" id="setupBar" style="display:none"></div>
 
-rep('function selAllDrafts(v){ document.querySelectorAll(\'.greet-cb\').forEach(c=>c.checked=v); }',
-    [
-      'function selAllDrafts(v){ document.querySelectorAll(\'.greet-cb:not(:disabled)\').forEach(c=>c.checked=v); }',
-      'async function editGreet(id){',
-      '  const el = document.getElementById(\'gm-\' + id);',
-      '  if (!el || el.dataset.editing) return;',
-      '  el.dataset.editing = \'1\';',
-      '  const orig = el.textContent;',
-      '  el.innerHTML = `<textarea style="width:100%;min-height:90px;font:inherit">${orig}</textarea><div style="margin-top:4px"><button class="primary sm" onclick="saveGreet(${id})">保存</button> <button class="sm" onclick="loadGreetings()">取消</button></div>`;',
-      '}',
-      'async function saveGreet(id){',
-      '  const ta = document.querySelector(\'#gm-\' + id + \' textarea\');',
-      '  if (!ta) return;',
-      '  const r = await (await fetch(\'/api/greetings/\'+id, { method:\'PATCH\', headers:{\'Content-Type\':\'application/json\'}, body: JSON.stringify({message: ta.value}) })).json();',
-      '  toast(r.ok ? \'文案已更新\' : r.error);',
-      '  if (r.ok) loadGreetings();',
-      '}',
-    ].join('\n'));
+<nav class="tab-nav" id="tabNav">
+  <button class="tab-btn on" data-tab="jobs" onclick="showTab('jobs')">职位</button>
+  <button class="tab-btn" data-tab="greet" onclick="showTab('greet')">打招呼</button>
+  <button class="tab-btn" data-tab="interview" onclick="showTab('interview')">面试</button>
+  <button class="tab-btn" data-tab="resume" onclick="showTab('resume')">简历</button>
+  <button class="tab-btn" data-tab="funnel" onclick="showTab('funnel')">漏斗</button>
+  <button class="tab-btn" data-tab="strategy" onclick="showTab('strategy')">⚙ 策略</button>
+</nav>
+
+${collectBoxHtml}`);
+
+s = s.replace('<div class="filters">',
+  `<div class="tab-page on" id="tab-jobs">
+${pickBarHtml}
+<div class="filters">`);
+
+// pager 之后（<script> 前）收尾 tab-jobs 并追加其余 tab
+s = s.replace('<script>',
+  `</div><!-- /tab-jobs -->
+
+<div class="tab-page" id="tab-greet">
+<h3 style="margin:12px 22px 0;font-size:15px">📨 打招呼文案与发送 <span id="greetQuota" style="font-weight:400;color:var(--ink-3);font-size:12px"></span></h3>
+${inner.greet}
+</div>
+
+<div class="tab-page" id="tab-interview">
+<h3 style="margin:12px 22px 0;font-size:15px">🎤 面试准备与复盘</h3>
+${inner.iv}
+</div>
+
+<div class="tab-page" id="tab-resume">
+<h3 style="margin:12px 22px 0;font-size:15px">📄 简历工坊</h3>
+${inner.resume}
+</div>
+
+<div class="tab-page" id="tab-funnel">
+<h3 style="margin:12px 22px 0;font-size:15px">📊 求职漏斗（近 14 天收录 / 打招呼）</h3>
+${inner.funnel}
+</div>
+
+<div class="tab-page" id="tab-strategy">
+<h3 style="margin:12px 22px 0;font-size:15px">⚙ 抓取与匹配策略 <span style="font-weight:400;color:var(--ink-3);font-size:12px">（保存即生效；也可在 DSH 里对管家说）</span></h3>
+${inner.strategy}
+</div>
+
+<script>`);
+
+// ── 5. showTab + 记忆 + genPicked 跳转 ──
+s = s.replace('function toast(',
+  `function showTab(name){
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('.tab-page').forEach(p => p.classList.toggle('on', p.id === 'tab-' + name));
+  try { localStorage.setItem('jl.tab8601', name); } catch {}
+}
+(function(){ const t = localStorage.getItem('jl.tab8601'); if (t && document.getElementById('tab-' + t)) showTab(t); })();
+function toast(`);
+s = s.replace("  clearPick();\n  await runTask('/api/greet-draft', '文案生成', { ids });",
+  "  clearPick();\n  showTab('greet');\n  await runTask('/api/greet-draft', '文案生成', { ids });");
 
 fs.writeFileSync(f, s, 'utf-8');
-console.log('8601 patch 完成');
+console.log('tab 化完成');
