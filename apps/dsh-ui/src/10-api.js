@@ -23,7 +23,7 @@ function useJson(path) {
 }
 
 /* ── 异步任务（collect/enrich/match/draft）模块级单例，多页共享 ── */
-const TASKS = { collect: "/api/collect", enrich: "/api/enrich", match: "/api/match", draft: "/api/greet-draft" };
+const TASKS = { collect: "/api/collect", enrich: "/api/enrich", match: "/api/match", draft: "/api/greet-draft", goal: "/api/goal-advisor" };
 const taskState = {};   // key → {running, logs, result, error, listeners:Set}
 function emit(k) { (taskState[k].listeners || []).forEach(fn => fn()); }
 function startTask(key, body) {
@@ -61,4 +61,5 @@ const summarize = {
   enrich: r => r ? `检查 ${r.checked}，修复 ${r.fixed}` : "",
   match: r => r ? `匹配 ${r.matched} 个（${r.model}）` : "",
   draft: r => r ? `生成 ${r.saved} 条文案` : "",
+  goal: r => r ? "策略卡已生成" : "",
 };

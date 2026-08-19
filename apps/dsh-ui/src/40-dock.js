@@ -14,6 +14,11 @@ function JobLaiEntry() {
   const [width, setWidth] = React.useState(Number(ls(LS.width, "420")) || 420);
   const [dragging, setDragging] = React.useState(false);
   const [showSettings, setShowSettings] = React.useState(false);
+  const [wizard, setWizard] = React.useState(null);   // null=未判定 true=向导中 false=完成/跳过
+  const ob = useJson("/api/onboarding");
+  React.useEffect(() => {
+    if (!ob.loading && !ob.error) setWizard(!ob.data.done && !ob.data.skipped);
+  }, [ob.loading, ob.data?.done, ob.data?.skipped]);
 
   React.useEffect(() => { try { localStorage.setItem(LS.open, open ? "1" : "0"); } catch {} }, [open]);
   React.useEffect(() => { try { localStorage.setItem(LS.tab, tab); } catch {} }, [tab]);
@@ -45,14 +50,17 @@ function JobLaiEntry() {
       h("button", { className: "jl-btn", onClick: () => setOpen(false), title: "收起" }, "»")),
     showSettings
       ? h("div", { className: "jl-dock-body" }, h(ErrBoundary, null, h(StrategyPane)))
-      : h("div", { className: "jl-tabs" },
-          TABS.map(t => h("button", {
-            key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),
-          }, t.label))),
-    showSettings ? null : h("div", { className: "jl-dock-body" },
-      h(ErrBoundary, { key: tab },
-        tab === "jobs" ? h(JobsPane) : tab === "greet" ? h(GreetPane)
-          : tab === "interview" ? h(InterviewPane) : h(ResumePane))));
+      : wizard === true
+      ? h("div", { className: "jl-dock-body" }, h(ErrBoundary, null, h(WizardPane, { onDone: () => { ob.reload(); setWizard(false); } })))
+      : h("div", null,
+          h("div", { className: "jl-tabs" },
+            TABS.map(t => h("button", {
+              key: t.key, className: "jl-tab" + (tab === t.key ? " on" : ""), onClick: () => setTab(t.key),
+            }, t.label))),
+          h("div", { className: "jl-dock-body" },
+            h(ErrBoundary, { key: tab },
+              tab === "jobs" ? h(JobsPane) : tab === "greet" ? h(GreetPane)
+                : tab === "interview" ? h(InterviewPane) : h(ResumePane)))));
 }
 
 const inject$ = ["slots"];

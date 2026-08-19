@@ -10,6 +10,7 @@ import { runInterviewPrep, runInterviewReview } from './jobs/interview.mjs';
 import { runMatch } from './jobs/match.mjs';
 import { runResumeGenerate, importResume, setCoreResume, INTERVIEW_QUESTIONS } from './jobs/resume.mjs';
 import { readStrategy, writeStrategy, STRATEGY_FIELDS } from './jobs/strategy.mjs';
+import { onboardingState, saveOnboarding, setWorkspace, runGoalAdvisor, markFirstCollect, launchDshTask, parseResumeFile } from './jobs/onboarding.mjs';
 import { DshClient } from './dsh/client.js';
 
 export function createApi({ config, store }) {
@@ -20,6 +21,7 @@ export function createApi({ config, store }) {
   const matchState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
   const ivState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
   const resumeState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
+  const goalState = { running: false, logs: [], startedAt: null, finishedAt: null, lastResult: null, error: null };
 
   function startTask(state, label, fn) {
     if (state.running) return { ok: false, error: label + '进行中' };
@@ -152,6 +154,32 @@ export function createApi({ config, store }) {
     'POST /api/resume-generate': async (q, p, body) => startTask(resumeState, '简历生成', onLog => runResumeGenerate({
       config, store, answers: body?.answers ?? {}, name: body?.name, onLog: (step, msg) => onLog({ step, msg }),
     })),
+
+    // ── v2 引导向导 ──
+    'GET /api/onboarding': async () => onboardingState({ config, store }),
+    'POST /api/onboarding/workspace': async (q, p, body) => {
+      try { setWorkspace(body?.dir); return { ok: true, ...onboardingState({ config: { ...config, onboarding: { ...(config.onboarding || {}), workspace: body?.dir } } }, store) }; }
+      catch (e) { return { ok: false, error: e.message }; }
+    },
+    'POST /api/onboarding/skip': async () => { saveOnboarding({ skipped: true }); config.onboarding = { ...(config.onboarding || {}), skipped: true }; return { ok: true }; },
+    'GET /api/goal-advisor/status': async () => ({ ...goalState, logs: goalState.logs.slice(-20) }),
+    'POST /api/goal-advisor': async (q, p, body) => startTask(goalState, '定位顾问', onLog => runGoalAdvisor({
+      config, store, form: body?.form, onLog: (step, msg) => onLog({ step, msg }),
+    })),
+    'POST /api/onboarding/first-collect-done': async () => { markFirstCollect(); return { ok: true }; },
+    'POST /api/dsh-launch': async (q, p, body) => {
+      try { return await launchDshTask({ config, task: body?.task, context: body?.context }); }
+      catch (e) { return { ok: false, error: e.message }; }
+    },
+    'POST /api/resume/parse-file': async (q, p, body) => {
+      // body: { filename, contentBase64 }（前端读文件转 base64）
+      try {
+        const buf = Buffer.from(String(body?.contentBase64 || ''), 'base64');
+        if (!buf.length) return { ok: false, error: '文件内容为空' };
+        const r = parseResumeFile({ filename: body?.filename, buffer: buf });
+        return { ok: true, text: r.text.slice(0, 20000) };
+      } catch (e) { return { ok: false, error: e.message }; }
+    },
 
     // ── 策略配置（前端面板 / DSH 对话共用）──
     'GET /api/strategy': async () => ({ strategy: readStrategy(config), fields: STRATEGY_FIELDS }),

@@ -467,15 +467,23 @@ async function loadFunnel(){
     : '<div style="color:var(--ink-3)">暂无时间序列数据（JobLai 采集的岗位会按日统计）</div>';
 }
 
-/* ============ 配置检查 ============ */
+/* ============ 配置检查 + 向导提示 ============ */
 async function loadSetup(){
   const checks = await (await fetch('/api/setup-check')).json();
+  const ob = await (await fetch('/api/onboarding')).json();
+  if (!ob.done && !ob.skipped) {
+    const doneN = Object.values(ob.steps).filter(s=>s.done).length;
+    $('#setupBar').style.display = '';
+    $('#setupBar').innerHTML = `🚀 新手引导 ${doneN}/4 完成（${Object.values(ob.steps).map(s=>s.title+(s.done?'✅':'')).join(' · ')}）——完整向导在 <b>DSH 界面的 JobLai 侧栏</b>（未安装见 README），或 <a href="#" onclick="skipOb();return false" style="color:inherit">跳过</a>`;
+    return;
+  }
   const bad = checks.filter(c=>!c.ok);
   if (bad.length) {
     $('#setupBar').style.display = '';
     $('#setupBar').innerHTML = '⚙ 待完成配置：' + bad.map(c=>`<b>${esc(c.item)}</b>${c.hint?'（'+esc(c.hint)+'）':''}`).join('、') + ' —— 详见 README';
   }
 }
+async function skipOb(){ await fetch('/api/onboarding/skip', {method:'POST'}); loadSetup(); }
 
 $('#btnCollect').onclick = () => runTask('/api/collect', '采集');
 $('#btnEnrich').onclick = () => runTask('/api/enrich', '补全');

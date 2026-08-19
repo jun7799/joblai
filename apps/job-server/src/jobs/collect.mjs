@@ -172,5 +172,16 @@ export async function runCollect({ config, store, onLog = () => {} }) {
     }
   }
   delete stats._newIds;
+
+  // 向导步骤④：首轮采集完成自动标记
+  try {
+    const ob = config.onboarding || {};
+    if (!ob.goal?.firstCollectDone) {
+      const { markFirstCollect } = await import('./onboarding.mjs');
+      markFirstCollect();
+      config.onboarding = { ...ob, goal: { ...(ob.goal || {}), firstCollectDone: true } };
+      onLog('info', '✅ 引导步骤④完成：首轮采集与匹配就绪');
+    }
+  } catch { /* 不影响主流程 */ }
   return stats;
 }
