@@ -1,121 +1,152 @@
 # JobLai · 求职伴侣
 
-本地优先的 AI 求职助手：**采集 → 匹配 → 打招呼 → 面试复盘 → 漏斗分析**。手（确定性脚本）+ 脑（[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的 LLM）分层架构，数据全部留在本机。
+> 本地优先的 AI 求职助手：**采集 → 匹配打分 → 打招呼文案 → 一键发送 → 面试准备与复盘 → 漏斗分析**。
+> 「手」（确定性脚本）+「脑」（[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 里的 LLM）分层架构，数据全部留在本机，不上传任何服务器。
 
-## 功能
+[![License: MIT](https://img.shields.io/badge/License-MIT-orange.svg)](LICENSE)
 
-| 模块 | 能力 | 引擎 |
+---
+
+## ✨ 它能做什么
+
+| 模块 | 能力 | 需要什么 |
 |---|---|---|
-| 职位采集 | 按关键词×城市抓 Boss 直聘，规则打分去重入库 | 手（脚本） |
-| 详情补全 | 列表页薪资被 Boss 安全字体加密——开详情页回填**真实薪资+JD 正文** | 手 |
-| 智能匹配 | 简历 vs JD 的 LLM 匹配评估（1-5 分+理由+风险） | 脑（DSH） |
-| 打招呼 | LLM 定制文案（引用简历数字）→ 人工勾选 → **对象验证后**批量发送（每日上限+随机间隔） | 脑+手 |
-| 面试准备 | 按岗位+轮次生成自我介绍稿、题组、被挑战点预测 | 脑 |
-| 面试复盘 | 粘贴面试文字记录 → AI 逐题点评+改进建议（录音请先自行转写） | 脑 |
-| 漏斗 | 每日收录/打招呼时间序列 + 状态分布 | 手 |
-| 定时 | 每日自动采集+补全（随机延迟防风控） | 手 |
+| 职位采集 | 按关键词×城市抓 Boss 直聘，自动补全**真实薪资+JD 全文**（列表页薪资被加密，详情页才准） | Chrome |
+| AI 匹配 | LLM 逐岗评估简历匹配度（0-100 分+推荐理由+风险点），采集完自动打分 | DSH（可选） |
+| 打招呼 | 职位列表勾选 → 批量生成定制文案（引用简历数字）→ **人工确认后**一键发送（对象验证防发错、每日限额） | Chrome + DSH |
+| 面试 | 按岗位+轮次生成面试准备方案（自我介绍/题组/风险预测）；面试后粘贴记录做 AI 复盘 | DSH（可选） |
+| 简历工坊 | 上传 Word/PDF 解析存档；或跳转 DSH 与 AI 协作优化/访谈生成 | 无 |
+| 求职策略卡 | 表单+简历 → AI 生成定位/关键词/薪资锚/投递策略，自动预填采集配置 | DSH（可选） |
+| 新手向导 | 4 步引导（工作目录→目标→简历→试抓取），检测驱动 | 无 |
+| 定时任务 | 每天自动采集+补全+打分（随机延迟防风控） | Chrome 常开 |
 
-## 快速开始（Windows）
+**没有 DSH 也能用**：采集、真实薪资补全、职位管理、收藏、状态流转、简历档案全部可用；LLM 相关功能（匹配打分/文案/面试/策略卡）需要 DSH——安装脚本会引导你装。
 
-1. **Node.js 22+**（nvm：`nvm install 22`；`start.bat` 与 `scripts/register-schedule.bat` 里的 `NODE22` 路径按需改）
-2. **Chrome 开远程调试**：`chrome://inspect/#remote-debugging` 勾选 *Allow remote debugging*（可能需重启 Chrome），并登录 [Boss 直聘](https://www.zhipin.com)
-3. **装 DSH（脑，可选但推荐）**：`npx @deepseek-ai/dsh web` → 打开 `127.0.0.1:3080` 配置你的模型 API Key（支持任意 OpenAI 兼容 provider）
-4. 双击 `start.bat` → `http://127.0.0.1:8601`
-5. 复制 `config.json`（首启自动从 example 生成），配置关键词/城市/核心简历路径
-
-**零 npm 依赖**：服务端纯 Node 内置模块（含 `node:sqlite`）。DSH 未启动时采集/列表/收藏可用，LLM 功能（文案/匹配/面试）自动降级提示。
-
-## 首次使用路径
+## 🚀 快速开始（Windows 一键）
 
 ```
-采集一轮 → 补全详情 → 挑选（收藏★）→ 智能匹配 → 生成文案 → 彩排（dryRun）→ 真实发送
-   → 收到邀约：填岗位ID → 生成面试准备 → 面试后粘贴记录 → AI 复盘 → 看漏斗调整方向
+前置：Chrome 浏览器（登录 Boss 直聘）
+1. 下载本项目（git clone 或 Code→Download ZIP）
+2. 双击 install.bat
+3. 浏览器自动打开 http://127.0.0.1:8601
 ```
 
-## ⚠ 风险与边界（必读）
+install.bat 会自动：检查 Node 22 → 生成配置 → 部署 DSH 插件与 skill → 启动服务。每步幂等，重复运行安全。
 
-- **账号风控**：采集与打招呼是自动化操作，存在被 Boss 限流/封禁风险。默认已保守（采集 ≤2 次/天、打招呼每日上限 20、全程随机间隔），**风险自担**。
-- **对象验证**：发送前自动校验聊天对象与公司关键词匹配，不匹配一律跳过——但仍请自行抽查。
-- **数据本地**：SQLite 单文件在本机，不外传；Boss 登录态只在你自己的 Chrome 里。
-- **模型自适配**：LLM 环节经 DSH 由你配置模型。不同模型执行质量差异大（本文 prompt 在 GLM-5.2 验证），表现不佳请更换模型，见 DSH `~/.dsh/settings.yaml`。
+**macOS / Linux**：`bash install.sh`
+
+## 📦 三种安装形态
+
+### A. 已有 DSH 的用户
+运行 `install.bat`（或手动）：插件部署到 `~/.dsh/profiles/web/node_modules/@joblai/dsh-ui`、skill 到 `~/.agents/skills/joblai`。DSH Web UI 侧栏会出现「💼 JobLai」工作区，功能以 dock 侧栏形式嵌入 DSH 界面（可拖宽、DSH 聊天区自动让位）。
+
+### B. 没有 DSH 的用户
+一样运行 `install.bat`——先用「无 DSH」模式（采集/管理可用）。想要 AI 功能时：
+```
+npx @deepseek-ai/dsh web        # 拉起 DSH（3080 端口），首次按引导配置你的模型 API Key
+# 然后重新运行 install.bat 补装插件（或 node scripts/install-dsh-ui.mjs）
+```
+DSH 支持任意 OpenAI 兼容 provider（智谱/DeepSeek/OpenAI/本地模型均可）。
+
+### C. 借助 AI 助手部署（Claude Code / 其他 Agent）
+
+<details>
+<summary>👉 把这段话直接交给你的 AI 助手执行</summary>
+
+```markdown
+请帮我部署 JobLai 求职助手（当前目录就是项目根）：
+1. 检查 Node.js 22：`node --version` 不是 v22 就先装（winget install OpenJS.NodeJS.LTS 或 nvm install 22）
+2. 复制 config.example.json 为 config.json，把 search.keywords 改成我的求职方向（问我要）
+3. 运行 `node apps/dsh-ui/scripts/build.mjs`（构建 DSH 侧栏插件并自动部署）
+3. 若 ~/.dsh 存在（已装 DSH）：运行 `node scripts/install-dsh-ui.mjs`（注入 DSH 插件名单）
+   若不存在：告知我先跑 `npx @deepseek-ai/dsh web` 并在 3080 页面配好模型 API Key，再回来执行本步
+4. 若 ~/.agents 存在：把 skills/joblai 复制到 ~/.agents/skills/joblai
+5. 后台启动：`node --experimental-sqlite apps/job-server/src/index.js`，验证 http://127.0.0.1:8601/api/health 返回 ok
+6. 提醒我：Chrome 需开启远程调试（chrome://inspect/#remote-debugging 勾选 Allow remote debugging）并登录 zhipin.com
+7. 打开 http://127.0.0.1:8601 走新手向导（选目录→定目标→传简历→试抓取）
+```
+</details>
+
+## 🧭 使用：从向导到日常
+
+**首次（向导 4 步，约 10 分钟）**：①选工作目录（本地数据都存这）→ ②求职目标（AI 生成策略卡，关键词自动预填）→ ③上传简历（Word/PDF 解析，或去 DSH 与 AI 协作优化）→ ④试抓取（自动补全+打分，看到第一批带 AI 分的职位）。
+
+**日常（每天 10 分钟）**：
+```
+看「今日新增」→ 按分数浏览（同天内高分在前）→ 勾选心仪岗位
+→ ✍ 生成打招呼文案(N≤10) → 打招呼页审改文案 → 勾选 → 彩排(可选) → 发送
+→ 收到邀约：生成面试准备方案 → 面试后粘贴记录做复盘 → 漏斗页看转化调方向
+```
+
+**DSH 用户额外姿势**：在 DSH 对话里直接说「JobLai 今天有什么新职位」「把每城市上限改成 50」「收藏的岗位匹配一下」「XX 约我面试帮我准备」——AI 管家自己调接口。
+
+## ⚙️ 配置（config.json）
+
+| 键 | 说明 | 默认 |
+|---|---|---|
+| `search.keywords` / `cities` | 搜索词与城市 | AI产品经理 / 广州、深圳 |
+| `search.max_per_city` | 每城市抓取上限（抓够即停） | 30 |
+| `search.min_salary_k` | 真实薪资下限（K），低于自动标「不合适」 | 15 |
+| `search.exclude_keywords` | 标题排除词 | 实习/硬件/外包 |
+| `match.auto` | 采集后自动 LLM 打分 | true |
+| `greet.daily_limit` | 打招呼每日上限（风控） | 20 |
+| `resume.path` | 核心简历（向导③自动写入） | — |
+
+所有项均可在 Web UI「⚙ 策略」页改（保存即生效），或对 DSH 管家说人话改。
+
+## ⚠️ 必读：风险与边界
+
+- **账号风控**：采集与打招呼是自动化操作，存在被 Boss 直聘限流/封号风险。默认已保守（采集≤2次/天、发送每日限额、全程随机间隔、发送前强制人工确认+对象验证），**风险自担**。
+- **薪资说明**：Boss 列表页薪资被安全字体加密（显示为乱码），JobLai 自动开详情页取真实值——你看到的薪资都是详情页核实过的。
+- **模型自适配**：LLM 功能经 DSH 由你配置模型，不同模型生成质量差异大（本项目在 GLM-5.2 验证）。表现不佳请换模型。
+- **数据本地**：SQLite 单文件 + 简历/记录存工作目录；Boss 登录态只在你自己的 Chrome 里。
 - 仅供个人求职使用，请遵守目标网站服务条款。
 
-## 配置（config.json）
+## ❓ 常见问题
 
-| 键 | 说明 |
-|---|---|
-| `search.keywords` / `cities` | 搜索词与城市（城市须为 Boss 搜索页顶部标签） |
-| `search.max_per_city` | 每城市抓取上限（动态滚动，抓够即停，默认 30） |
-| `search.min_salary_k` | 真实薪资下限（K），详情页核价低于则自动标「不合适」（0=关） |
-| `search.exclude_keywords` | 标题排除词数组（如 实习/硬件/外包） |
-| `match.auto` | 采集后自动对新增岗位跑 LLM 匹配打分（0-100，需 DSH） |
-| `resume.path` | 核心简历（md），文案/匹配/面试的基准 |
-| `cdp.base` / `dsh.base` | 手（CDP proxy）与脑（DSH）的地址 |
-| `greet.daily_limit` / `interval_sec` | 打招呼每日上限与随机间隔（勿调高） |
-| `score_rules` | null=默认规则打分；可自定义 JSON |
+<details>
+<summary>职位抓回来了但都是「待评估」没分数？</summary>
 
-**采集链路**（单按钮全自动）：抓取（按上限/排除词过滤）→ 详情页补全（真实薪资+JD，低于薪资下限自动标不合适）→ LLM 匹配打分（0-100 一位小数 + 推荐理由 + 风险点）。
+LLM 匹配需要 DSH 在运行（3080 端口）。确认 DSH 启动后点「智能匹配」补分。
+</details>
+<details>
+<summary>打招呼提示「沟通弹窗未出现」？</summary>
 
-## 定时任务
+Chrome 未开远程调试或未登录 Boss。地址栏进 `chrome://inspect/#remote-debugging` 勾选 Allow remote debugging（可能需重启 Chrome），并确认 zhipin.com 已登录。
+</details>
+<details>
+<summary>PDF 简历解析失败？</summary>
 
-管理员运行 `scripts/register-schedule.bat` → 每天 08:07 自动采集+补全（内置 0-10 分钟随机延迟）。日志：`data/daily.log`。删除：`schtasks /delete /tn JobLai-Daily /f`。
+PDF 解析依赖 markitdown（`pip install markitdown`）。装不了就先用文本工具把简历内容复制出来，走「直接粘贴」。
+</details>
+<details>
+<summary>每天自动采集怎么设置（Windows）？</summary>
 
-## 架构
+管理员运行 `scripts/register-schedule.bat`（每天 08:07，内置随机延迟）。日志 `data/daily.log`。
+</details>
+
+## 🏗️ 架构（贡献者向）
 
 ```
-job-web (8601, 原生JS三视图)
-   │ REST
-job-server (手) ── SQLite ── scripts/daily.mjs (计划任务)
-   │ CDP proxy(3456)          │ RPC
-   ▼                          ▼
-你的 Chrome(登录Boss)      DSH(脑, 3080, 任意模型)
+job-web (8601, 原生JS 6-tab)            DSH Web UI (3080)
+      │ REST                                  │ slot 注入（@joblai/dsh-ui）
+job-server（手·零npm依赖）                  ├─ 💼 dock 侧栏（拖宽→DSH聊天区让位）
+ ├─ jobs/ collect/enrich/match/greet…       ├─ joblai skill（对话驱动 ~/.agents/skills）
+ ├─ dsh/  RPC 客户端（会话归入专属工作区）   └─ 求职管家 preset
+ ├─ store.js  node:sqlite
+ └─ cdp 内置 proxy → 用户 Chrome（Boss 登录态）
+scripts/  install·定时任务·历史迁移   apps/dsh-ui/  6源文件concat构建（含语法门禁）
 ```
 
-- **手**：`apps/job-server/src/jobs/`（collect / enrich / greet-draft / greet-send / interview / match），全部可独立运行
-- **脑**：`src/dsh/client.js`，经 DSH RPC 派 LLM 任务，换模型零改动
-- 历史数据迁移：`scripts/migrate-from-md.mjs`（Boss 职位 markdown 总表 → SQLite）
+设计要点：**手不依赖脑**（DSH 挂了采集照常）、脑换模型零改动、LLM 管内容/代码管排版（简历渲染器）、第三方 UI 插件注入实测可行（DSH 0.1.0-rc.6）。
 
-## Roadmap
+## 更新与卸载
 
-- [x] M0 DSH 契约验证（沙箱回环实测通过）
-- [x] M1 采集 + SQLite + JD 列表 + 收藏/日期/今日新增
-- [x] M1.5 详情补全（真实薪资 + JD 正文）
-- [x] M2 打招呼全链路（文案生成 → 彩排 → 确认发送 → 状态回写）
-- [x] M3 面试准备/复盘 + LLM 智能匹配
-- [x] M4 定时任务 + 漏斗 + 配置检查 + 开源收尾
-- [ ] v2：公司调研、DSH agent-preset（面试官/复盘师人设）、题库沉淀
+```
+更新：git pull → 重跑 install.bat（幂等）
+卸载：关掉 node 进程，删项目目录 + %USERPROFILE%\.agents\skills\joblai（+ .dsh 里的 @joblai）
+```
 
 ## License
 
-MIT
-
-## DSH 对话驱动（脑手双向）
-
-装上 skill 后，直接在 DSH Web UI（3080）对话式操作 JobLai：
-
-```powershell
-# 安装（把仓库内 skill 链接/复制到 DSH 的用户技能目录）
-xcopy /E /I skills\joblai "%USERPROFILE%\.agents\skills\joblai"
-```
-
-然后对 DSH 说：「JobLai 今天有什么新职位」「跑一轮采集」「收藏的岗位匹配一下」「大黄鹅约我面试了帮我准备一面」——agent 会自己调 skill 命令并总结结果。打招呼**发送**永远留给 Web UI 人工确认。
-
-## DSH 对话优先模式（推荐入口）
-
-安装 preset + skill 后，**日常以 DSH 为主界面**：
-
-```powershell
-# 安装 preset（求职管家 agent 人设）
-xcopy /E /I presets\joblai "%USERPROFILE%\.dsh\.agent-presets\joblai"
-# 安装 skill（v2 全功能 CLI）
-xcopy /E /I skills\joblai "%USERPROFILE%\.agents\skills\joblai"
-```
-
-DSH Web UI（3080）→ 新建会话选 **「JobLai · 求职管家」**，然后对话即操作：
-
-- 「给我一份今日求职简报」→ 自动查库，表格呈现高分新职位 + 下一步建议
-- 「收藏 #3009，然后匹配一下」→ 收藏 + 触发 LLM 匹配
-- 「富途约我二面了」→ 找到岗位 → 生成面试准备方案
-- 「这周求职情况如何」→ 漏斗 + 转化分析
-
-**8601 Web UI 保留两块必图形界面的操作**：打招呼发送确认（安全红线，绝不代发）、简历工坊（长表单）。其余 90% 操作在 DSH 对话完成。
+MIT — 仅供学习研究与个人求职使用。

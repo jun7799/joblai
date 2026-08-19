@@ -113,9 +113,64 @@ try {
       console.log('状态:', (f.byStatus || []).map(x => `${x.status}=${x.n}`).join(' '));
       break;
     }
+    case 'strategy': {
+      const r = await j('/api/strategy');
+      const s = r.strategy;
+      console.log(`当前策略：
+  关键词: ${(s.keywords || []).join('、')}
+  城市: ${(s.cities || []).join('、')}
+  每城市抓取上限: ${s.max_per_city} 条
+  薪资下限: ${s.min_salary_k > 0 ? s.min_salary_k + 'K（低于自动标不合适）' : '关闭'}
+  标题排除词: ${(s.exclude_keywords || []).join('、') || '无'}
+  采集后自动LLM匹配: ${s.match_auto ? '开' : '关'}
+  打招呼每日上限: ${s.greet_daily_limit} 条`);
+      console.log('\n修改: cli.mjs strategy-set <键>=<值> [<键>=<值>...]');
+      console.log('可用键: keywords/cities/max_per_city/min_salary_k/exclude_keywords/match_auto/greet_daily_limit');
+      break;
+    }
+    case 'strategy-set': {
+      const pairs = args.filter(a => a.includes('='));
+      if (!pairs.length) { console.log('用法: strategy-set max_per_city=50 exclude_keywords=实习,外包'); break; }
+      const body = {};
+      for (const p of pairs) {
+        const [k, ...rest] = p.split('=');
+        let v = rest.join('=').trim();
+        if (['max_per_city', 'min_salary_k', 'greet_daily_limit'].includes(k)) v = Number(v);
+        if (k === 'match_auto') v = ['true', '1', '开', 'on'].includes(v.toLowerCase());
+        body[k] = v;
+      }
+      const r = await post('/api/strategy', body);
+      if (r.ok) {
+        console.log('✅ 已保存并即时生效:');
+        Object.entries(r.updated).forEach(([k, v]) => console.log(`  ${k} = ${Array.isArray(v) ? v.join('、') : v}`));
+      } else console.log('❌ ' + r.error);
+      break;
+    }
     case 'resumes': {
       const rs = await j('/api/resumes');
       rs.forEach(r => console.log(`#${r.id} ${r.is_core ? '⭐核心 ' : ''}${r.name}（${r.category}）`));
+      break;
+    }
+    case 'resume-save': {
+      // 用法1: resume-save <md文件路径> [名称]   用法2: resume-save --content <md全文> [名称]
+      if (args.includes('--content')) {
+        const ci = args.indexOf('--content');
+        const content = args[ci + 1];
+        const name = args.filter((a, i) => i !== ci && i !== ci + 1 && !a.startsWith('--'))[0] || '简历定稿';
+        if (!content || content.length < 50) { console.log('内容太短'); break; }
+        const r = await post('/api/resumes/import', { name, content });
+        console.log(r.ok ? `✅ 已存档 #${r.id} ${r.name}——请提醒用户在 Web UI 设为核心` : '❌ ' + r.error);
+        break;
+      }
+      const file = args[0];
+      if (!file) { console.log('用法: resume-save <md文件路径> [名称]  或  resume-save --content <md全文> [名称]'); break; }
+      const fs = await import('node:fs');
+      if (!fs.existsSync(file)) { console.log('文件不存在: ' + file); break; }
+      const content = fs.readFileSync(file, 'utf-8');
+      const npath = await import('node:path');
+      const name = args[1] || npath.basename(file, '.md');
+      const r = await post('/api/resumes/import', { name, content });
+      console.log(r.ok ? `✅ 已存档 #${r.id} ${r.name}——请提醒用户在 Web UI 设为核心` : '❌ ' + r.error);
       break;
     }
     case 'resume-core': {

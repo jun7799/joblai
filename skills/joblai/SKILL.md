@@ -17,7 +17,15 @@ JobLai 是本机求职管理系统（Web UI: http://127.0.0.1:8601）。本 skil
 
 **查询类（立即返回）**：`stats`｜`jobs [n] [--min-score N] [--fav] [--status S]`｜`greetings`｜`send-quota`｜`interviews`｜`interview-show <记录ID>`｜`funnel [天数]`｜`resumes`
 
-**操作类（立即返回）**：`fav <岗位ID>`｜`status <岗位ID> <新状态>`｜`resume-core <简历ID>`
+**操作类（立即返回）**：`fav <岗位ID>`｜`status <岗位ID> <新状态>`｜`resume-core <简历ID>`｜
+`strategy`（查看抓取策略）｜`strategy-set <键>=<值>`（修改策略：keywords/cities/max_per_city/min_salary_k/exclude_keywords/match_auto/greet_daily_limit，数组值用逗号分隔）
+
+**策略调整对话示例**：
+- 「每城市抓 50 个」→ `strategy-set max_per_city=50`
+- 「排除掉外包和实习岗位」→ `strategy-set exclude_keywords=实习,硬件,外包`
+- 「薪资低于 18K 的不要」→ `strategy-set min_salary_k=18`
+- 「加个城市：珠海」→ 先 `strategy` 看当前城市，把新城市加进列表后 `strategy-set cities=广州,深圳,珠海`
+- 「现在策略是什么」→ `strategy` 原样汇报
 
 **异步任务类（启动后 1-4 分钟完成，提醒用户稍后查询或看 Web UI）**：
 `collect`（采集+自动补全薪资JD）｜`match`（LLM匹配）｜`draft`（生成文案）｜`interview <岗位ID> [轮次]`（面试准备）｜`review <记录ID>`（面试复盘）
