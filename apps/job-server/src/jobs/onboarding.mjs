@@ -44,8 +44,7 @@ export function saveOnboarding(patch) {
   const cfg = readConfig();
   cfg.onboarding = { ...(cfg.onboarding || {}), ...patch };
   if (patch.workspace) {
-    fs.mkdirSync(patch.workspace, { recursive: true }).catch?.(() => {});
-    try { fs.mkdirSync(patch.workspace, { recursive: true }); } catch {}
+    try { fs.mkdirSync(patch.workspace, { recursive: true }); } catch { /* 目录已存在等，setWorkspace 已单独校验 */ }
   }
   writeConfig(cfg);
   return cfg.onboarding;
