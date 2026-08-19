@@ -50,7 +50,7 @@
 select.jl-sel option{background:#1e1e24}
 .jl-taskbar{border:1px solid #b4552f44;border-radius:9px;padding:7px 10px;margin:8px 0;font-size:11.5px}
 .jl-log{font-family:Consolas,monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a8a92);
-  white-space:pre-wrap;max-height:110px;overflow:auto;margin-top:5px;line-height:1.55}
+  white-space:pre-wrap;margin-top:5px;line-height:1.55}
 .jl-status{border:none;background:transparent;color:var(--dsw-alias-label-secondary,#bbb);cursor:pointer;font-size:11.5px;padding:0}
 .jl-status option{background:#1e1e24}
 .jl-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

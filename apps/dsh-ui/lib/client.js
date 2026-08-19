@@ -30,6 +30,26 @@ window.__ModuleLoader__.load({
 		  }
 		}
 		
+		// 日志视图：全量显示、可滚动回看历史；智能跟随——用户在底部时自动滚到新内容，
+		// 往上翻看历史时不抢滚动位置，滚回底部附近自动恢复跟随
+		function LogView({ lines, max = 240 }) {
+		  const ref = React.useRef(null);
+		  const stick = React.useRef(true);
+		  const onScroll = () => {
+		    const el = ref.current;
+		    if (!el) return;
+		    stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;   // 是否贴近底部
+		  };
+		  React.useEffect(() => {
+		    const el = ref.current;
+		    if (el && stick.current) el.scrollTop = el.scrollHeight;
+		  }, [lines]);
+		  return h("div", {
+		    ref, className: "jl-log", onScroll,
+		    style: { maxHeight: max, overflowY: "auto", minHeight: lines.length ? undefined : 0 },
+		  }, (lines || []).join("\n"));
+		}
+		
 		//#endregion
 		
 		//#region src/10-api.js
@@ -154,7 +174,7 @@ window.__ModuleLoader__.load({
 		select.jl-sel option{background:#1e1e24}
 		.jl-taskbar{border:1px solid #b4552f44;border-radius:9px;padding:7px 10px;margin:8px 0;font-size:11.5px}
 		.jl-log{font-family:Consolas,monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a8a92);
-		  white-space:pre-wrap;max-height:110px;overflow:auto;margin-top:5px;line-height:1.55}
+		  white-space:pre-wrap;margin-top:5px;line-height:1.55}
 		.jl-status{border:none;background:transparent;color:var(--dsw-alias-label-secondary,#bbb);cursor:pointer;font-size:11.5px;padding:0}
 		.jl-status option{background:#1e1e24}
 		.jl-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -182,7 +202,7 @@ window.__ModuleLoader__.load({
 		  const key = tasks.indexOf(item) === 0 ? "collect" : tasks.indexOf(item) === 1 ? "enrich" : "match";
 		  return h("div", { className: "jl-taskbar" },
 		    item.running ? "⏳ 任务进行中…" : item.error ? "❌ " + item.error : "✅ " + summarize[key](item.result),
-		    h("div", { className: "jl-log" }, (item.logs || []).slice(-6).join("\n")));
+		    h(LogView, { lines: item.logs || [] }));
 		}
 		
 		function JobsPane() {
@@ -619,7 +639,7 @@ window.__ModuleLoader__.load({
 		    h("label", { style: fL }, "期望城市（如：广州、深圳）", h("input", { disabled: goal.running, className: "jl-input", style: { width: "100%" }, value: form.cities, onChange: set("cities") })),
 		    h("label", { style: fL }, "期望薪资（如：18-28K）", h("input", { disabled: goal.running, className: "jl-input", style: { width: "100%" }, value: form.salary, onChange: set("salary") })),
 		    h("label", { style: fL }, "最想强调的方向/优势", h("textarea", { disabled: goal.running, className: "jl-input", style: { width: "100%", minHeight: 54 }, value: form.highlights, onChange: set("highlights") })),
-		    goal.running ? h("div", { className: "jl-taskbar" }, "⏳ AI 正在生成你的求职策略卡（约 1 分钟）…", h("div", { className: "jl-log" }, (goal.logs || []).slice(-4).join("\n"))) : null,
+		    goal.running ? h("div", { className: "jl-taskbar" }, "⏳ AI 正在生成你的求职策略卡（约 1 分钟）…", h(LogView, { lines: goal.logs || [], max: 140 })) : null,
 		    h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 10 } },
 		      h(Btn, { kind: "accent", disabled: goal.running, onClick: run }, goal.running ? "生成中…" : "生成我的求职策略卡"),
 		      goal.error ? h(Meta, null, "❌ " + goal.error) : null));
@@ -654,7 +674,7 @@ window.__ModuleLoader__.load({
 		    h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
 		      h(Btn, { kind: "accent", disabled: collect.running || !cdp.data?.ok, onClick: () => collect.start() }, collect.running ? "抓取中…" : "🚀 抓一轮试试"),
 		      ob.steps[4].done || collect.result ? h(Btn, { kind: "accent", onClick: done }, "完成，开始使用 →") : null),
-		    (collect.running || collect.result || collect.error) && collect.logs ? h("div", { className: "jl-log", style: { marginTop: 8, maxHeight: 140 } }, collect.logs.slice(-8).join("\n")) : null);
+		    (collect.running || collect.result || collect.error) && collect.logs ? h(LogView, { lines: collect.logs, max: 220 }) : null);
 		}
 		
 		//#endregion

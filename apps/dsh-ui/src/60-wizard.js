@@ -163,7 +163,7 @@ function WzGoal({ ob, goal, next }) {
     h("label", { style: fL }, "期望城市（如：广州、深圳）", h("input", { disabled: goal.running, className: "jl-input", style: { width: "100%" }, value: form.cities, onChange: set("cities") })),
     h("label", { style: fL }, "期望薪资（如：18-28K）", h("input", { disabled: goal.running, className: "jl-input", style: { width: "100%" }, value: form.salary, onChange: set("salary") })),
     h("label", { style: fL }, "最想强调的方向/优势", h("textarea", { disabled: goal.running, className: "jl-input", style: { width: "100%", minHeight: 54 }, value: form.highlights, onChange: set("highlights") })),
-    goal.running ? h("div", { className: "jl-taskbar" }, "⏳ AI 正在生成你的求职策略卡（约 1 分钟）…", h("div", { className: "jl-log" }, (goal.logs || []).slice(-4).join("\n"))) : null,
+    goal.running ? h("div", { className: "jl-taskbar" }, "⏳ AI 正在生成你的求职策略卡（约 1 分钟）…", h(LogView, { lines: goal.logs || [], max: 140 })) : null,
     h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 10 } },
       h(Btn, { kind: "accent", disabled: goal.running, onClick: run }, goal.running ? "生成中…" : "生成我的求职策略卡"),
       goal.error ? h(Meta, null, "❌ " + goal.error) : null));
@@ -198,5 +198,5 @@ function WzCollect({ ob, done }) {
     h("div", { style: { display: "flex", gap: 8, marginTop: 8 } },
       h(Btn, { kind: "accent", disabled: collect.running || !cdp.data?.ok, onClick: () => collect.start() }, collect.running ? "抓取中…" : "🚀 抓一轮试试"),
       ob.steps[4].done || collect.result ? h(Btn, { kind: "accent", onClick: done }, "完成，开始使用 →") : null),
-    (collect.running || collect.result || collect.error) && collect.logs ? h("div", { className: "jl-log", style: { marginTop: 8, maxHeight: 140 } }, collect.logs.slice(-8).join("\n")) : null);
+    (collect.running || collect.result || collect.error) && collect.logs ? h(LogView, { lines: collect.logs, max: 220 }) : null);
 }

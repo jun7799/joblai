@@ -9,7 +9,7 @@ function TaskBar() {
   const key = tasks.indexOf(item) === 0 ? "collect" : tasks.indexOf(item) === 1 ? "enrich" : "match";
   return h("div", { className: "jl-taskbar" },
     item.running ? "⏳ 任务进行中…" : item.error ? "❌ " + item.error : "✅ " + summarize[key](item.result),
-    h("div", { className: "jl-log" }, (item.logs || []).slice(-6).join("\n")));
+    h(LogView, { lines: item.logs || [] }));
 }
 
 function JobsPane() {
