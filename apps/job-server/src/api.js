@@ -166,13 +166,16 @@ export function createApi({ config, store }) {
         `$d = New-Object System.Windows.Forms.FolderBrowserDialog;` +
         `$d.Description = '选择 JobLai 求职工作目录';` +
         `$d.ShowNewFolderButton = $true;` +
-        `if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`;
+        `if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($d.SelectedPath))) }`;
       return await new Promise(resolve => {
-        execFile(PS_EXE, ['-NoProfile', '-STA', '-Command', ps], { encoding: 'utf-8', timeout: 300_000, windowsHide: true }, (err, stdout, stderr) => {
-          const dir = String(stdout || '').trim();
-          if (dir && !err) return resolve({ ok: true, dir });
-          // 空输出且无错误 = 用户点了取消；有 err = 环境问题（带细节回传便于诊断）
-          const cancelled = !dir && (!err || err.killed === false && !stderr);
+        execFile(PS_EXE, ['-NoProfile', '-STA', '-Command', ps], { timeout: 300_000, windowsHide: true }, (err, stdout, stderr) => {
+          const b64 = String(stdout || '').trim();
+          if (b64 && !err) {
+            // Base64 传输路径，避开 powershell 控制台码页（GBK）与中文路径的编码冲突
+            const dir = Buffer.from(b64, 'base64').toString('utf-8');
+            return resolve({ ok: true, dir });
+          }
+          const cancelled = !b64 && (!err || (!stderr && err.killed === false));
           resolve({ ok: false, error: cancelled ? '未选择' : `${err ? err.message + ' ' : ''}${String(stderr || '').slice(0, 120)}`.trim() || '未选择' });
         });
       });
