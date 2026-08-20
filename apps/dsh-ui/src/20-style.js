@@ -18,6 +18,7 @@
   padding:12px 5px;border-radius:8px 0 0 8px;cursor:pointer;font-size:12px;font-weight:600;
   background:#b4552f;color:#fff;box-shadow:-4px 0 14px rgba(0,0,0,.35)}
 .jl-handle:hover{background:#c96a44}
+.jl-cdp-fix{cursor:pointer;color:var(--accent,#e08a63);font-size:11px;text-decoration:underline}
 /* ── 页签 ── */
 .jl-tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.08))}
 .jl-tab{background:none;border:none;cursor:pointer;font-size:12.5px;padding:8px 12px;color:var(--dsw-alias-label-tertiary,#999);border-bottom:2px solid transparent}

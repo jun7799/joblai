@@ -286,7 +286,19 @@ async function loadStats(){
     r.byStatus.map(s=>`<span class="stat" style="cursor:pointer" onclick="statClick('${s.status}','',this)" title="点击筛选${s.status}">${s.status} <b>${s.n}</b></span>`).join('');
   const cdp = await (await fetch('/api/cdp-status')).json();
   $('#cdpDot').classList.toggle('ok', !!cdp.ok);
-  $('#cdpDot').title = cdp.ok ? `CDP 正常（${cdp.tabs} tabs）` : ('CDP：' + (cdp.hint||''));
+  const cdpLabel = $('#cdpDot').parentElement;
+  if (cdp.ok) {
+    cdpDot.title = `CDP 正常（${cdp.tabs} tabs）`;
+    cdpLabel.style.cursor = 'default';
+    cdpLabel.onclick = null;
+  } else {
+    cdpDot.title = 'CDP 未连接——点击让 AI 管家帮你修复';
+    cdpLabel.style.cursor = 'pointer';
+    cdpLabel.onclick = async () => {
+      const r = await (await fetch('/api/dsh-launch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ task: 'cdp' }) })).json();
+      if (r.ok) { toast(r.hint); window.open(r.url, '_blank'); } else toast('DSH 未启动：' + r.error);
+    };
+  }
   const dsh = await (await fetch('/api/dsh-status')).json();
   $('#dshDot').classList.toggle('ok', !!dsh.ok);
   $('#dshDot').title = dsh.ok ? `DSH：${dsh.provider}/${dsh.model}` : ('DSH：' + (dsh.hint||''));

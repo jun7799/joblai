@@ -162,6 +162,7 @@ export async function launchDshTask({ config, task, context = '' }) {
   const titles = {
     resume: '简历协作（JobLai 引导）',
     goal: '求职定位深聊（JobLai 引导）',
+    cdp: 'CDP 连接修复（JobLai 引导）',
   };
   const prompts = {
     resume: `用户从 JobLai 求职助手跳转过来，需要你陪他完成简历。请严格按你的简历协作流程来：
@@ -172,6 +173,14 @@ export async function launchDshTask({ config, task, context = '' }) {
 ${context ? '\n用户上下文：' + context : ''}`,
     goal: `用户从 JobLai 跳转过来，想和你深入讨论求职定位与策略。背景：${context || '（无）'}。
 请以资深职业顾问身份：先了解他的经历亮点与约束（城市/薪资/行业偏好），挑战他的假设，最后收敛出：一句话定位、3个目标岗位方向、投递优先级。结论请清晰分点。`,
+    cdp: `用户的 JobLai 检测到 Chrome CDP 未连接，需要你帮他修复。按以下流程引导：
+1. 用 pwsh 检查 Chrome 进程（Get-Process chrome）和端口 9222（Test-NetConnection 127.0.0.1 -Port 9222）。
+2. Chrome 未运行 → 告诉用户先打开 Chrome 并登录 zhipin.com。
+3. Chrome 已运行但 9222 未开 → 引导用户在 Chrome 地址栏进 chrome://inspect/#remote-debugging 勾选 Allow remote debugging（可能需重启 Chrome）。
+4. 勾选后仍不通 → 用 pwsh 执行 taskkill /F /IM chrome.exe 彻底关闭，等 3 秒，让用户重开 Chrome 再勾选。
+5. 验证：用 pwsh 的 Invoke-WebRequest http://127.0.0.1:9222/json/version 检查是否返回 JSON。
+6. 成功后告诉用户回 JobLai 看 CDP 指示灯变绿。
+用通俗语言解释，总结结论，别贴原始输出。`,
   };
   const created = await dsh.call('session.create', { title: titles[task] || 'JobLai', ...(dsh.workspaceId ? { workspaceId: dsh.workspaceId } : {}) });
   const sid = created.sessionId || created.id;

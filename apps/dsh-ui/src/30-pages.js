@@ -52,7 +52,17 @@ function JobsPane() {
     setFavOnly(false); setStatus(st);
   };
 
+  // CDP 未连接提示条
+  const cdpSt = useJson("/api/cdp-status");
+  const cdpDown = !cdpSt.loading && cdpSt.data && !cdpSt.data.ok;
+
   return h("div", null,
+    cdpDown ? h("div", { style: { border: "1px solid #c4402044", background: "#c4402011", borderRadius: 8, padding: "6px 10px", marginBottom: 8, display: "flex", gap: 8, alignItems: "center" } },
+      h("span", { style: { color: "#e06a4a", fontSize: 12 } }, "⚠ Chrome CDP 未连接"),
+      h("span", { className: "jl-cdp-fix", onClick: async () => {
+        const r = await post("/api/dsh-launch", { task: "cdp" });
+        if (r.ok) window.open(r.url, "_blank");
+      } }, "让 AI 管家帮你修复 →")) : null,
     // 统计（可点击筛选 + 选中高亮）
     st.loading ? h(Spin) : st.error ? h(Empty, null, "JobLai 不可达：", st.error) :
       h("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 } },
