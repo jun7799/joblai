@@ -1,15 +1,31 @@
 const B = 'http://localhost:3456';
 const targets = await (await fetch(B + '/targets')).json();
-let tid = (targets.find(t => (t.url || '').includes('127.0.0.1:3080')) || {}).targetId;
-if (!tid) { const tab = await (await fetch(B + '/new?url=' + encodeURIComponent('http://127.0.0.1:3080'))).json(); tid = tab.targetId; }
-else await fetch(`${B}/navigate?target=${tid}&url=${encodeURIComponent('http://127.0.0.1:3080?v=' + Date.now())}`);
-await new Promise(r => setTimeout(r, 9000));
+const t8601 = targets.find(t => (t.url || '').includes('8601'));
+if (!t8601) { console.log('无8601 tab'); process.exit(0); }
 const ev = async (js) => {
-  const r = await fetch(`${B}/eval?target=${tid}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: js });
+  const r = await fetch(`${B}/eval?target=${t8601.targetId}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: js });
   return (await r.json()).value;
 };
-// 点击一个会话
-await ev(`(() => { const items = Array.from(document.querySelectorAll('span[class*=_root_]')).filter(el => el.offsetParent && el.innerText.length > 4 && !el.innerText.includes('JobLai')); if (items[0]) items[0].click(); return 1; })()`);
-await new Promise(r => setTimeout(r, 4000));
-const r = await ev(`(() => JSON.stringify({ dock: !!document.querySelector('.jl-dock'), handle: !!document.querySelector('.jl-handle'), jl: document.querySelectorAll('[class*=jl-]').length }))()`);
+// 逐层检查 table 到 body 的 display/height/overflow
+const r = await ev(`(() => {
+  const table = document.querySelector('table');
+  if (!table) return 'no table';
+  const chain = [];
+  let el = table;
+  while (el && el !== document.body) {
+    const cs = getComputedStyle(el);
+    chain.push({
+      tag: el.tagName,
+      id: el.id || '',
+      cls: String(el.className).slice(0, 25),
+      display: cs.display,
+      h: el.offsetHeight,
+      scrollH: el.scrollHeight,
+      overflow: cs.overflow,
+      pos: cs.position
+    });
+    el = el.parentElement;
+  }
+  return JSON.stringify(chain);
+})()`);
 console.log(r);
