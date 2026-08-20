@@ -98,10 +98,7 @@ textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
   <div class="spacer"></div>
   <span style="font-size:12px;color:var(--ink-3)"><span class="cdp-dot" id="cdpDot"></span>CDP</span>
   <span style="font-size:12px;color:var(--ink-3)"><span class="cdp-dot" id="dshDot"></span>DSH</span>
-  <button id="btnCollect" class="primary">采集一轮</button>
-  <button id="btnEnrich" title="列表页薪资被Boss加密，开详情页取真实薪资+JD正文">补全详情</button>
-  <button id="btnDraft" title="收藏★岗位交给 DSH 生成打招呼文案">生成文案</button>
-  <button id="btnMatch" title="LLM 评估简历与岗位匹配度（分数≥4或收藏）">智能匹配</button>
+  <button id="btnCollect" class="primary" title="采集→补全薪资JD→AI匹配打分，一条龙约3-5分钟">采集一轮</button>
 </header>
 
 <div class="setup-bar" id="setupBar" style="display:none"></div>
@@ -584,9 +581,6 @@ async function loadSetup(){
 async function skipOb(){ await fetch('/api/onboarding/skip', {method:'POST'}); loadSetup(); }
 
 $('#btnCollect').onclick = () => runTask('/api/collect', '采集');
-$('#btnEnrich').onclick = () => runTask('/api/enrich', '补全');
-$('#btnDraft').onclick = () => runTask('/api/greet-draft', '文案生成');
-$('#btnMatch').onclick = () => runTask('/api/match', '智能匹配');
 ['fStatus','fScore','fSort'].forEach(id=>$('#'+id).onchange=()=>{state.page=1;load()});
 $('#fQ').oninput = debounce(()=>{state.page=1;load()},400);
 $('#fCity').onchange=()=>{state.page=1;load()};

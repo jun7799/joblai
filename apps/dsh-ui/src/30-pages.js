@@ -61,14 +61,12 @@ function JobsPane() {
         favCount.data?.total ? h(Chip, { onClick: () => statClick("", "fav"), style: { cursor: "pointer", background: activeStat === "fav" ? "var(--accent)" : undefined, color: activeStat === "fav" ? "#fff" : undefined, borderColor: "#b4552f66" } }, "★" + favCount.data.total) : null,
         (st.data.byStatus || []).slice(0, 5).map(x =>
           h(Chip, { key: x.status, onClick: () => statClick(x.status, ""), style: { cursor: "pointer", background: activeStat === x.status ? "var(--accent)" : undefined, color: activeStat === x.status ? "#fff" : undefined } }, x.status + " " + x.n))),
-    // 任务按钮（含勾选生成文案）
+    // 任务按钮（勾选生成文案 + 采集一条龙）
     h("div", { style: { display: "flex", gap: 6, margin: "8px 0", flexWrap: "wrap", alignItems: "center" } },
       pickedIds.length ? h(Btn, { kind: "accent", disabled: draft.running || pickedIds.length > 10, onClick: () => draft.start({ ids: pickedIds }), title: "对勾选岗位生成打招呼文案（去打招呼页查看/发送）" },
-        draft.running ? "文案生成中…" : "✍ 生成文案(" + Math.min(pickedIds.length, 10) + (pickedIds.length > 10 ? "+!" : "") + ")") : null,
-      pickedIds.length > 10 ? h(Meta, null, "最多10个/批，将取前10") : null,
-      h(Btn, { kind: "accent", disabled: collect.running, onClick: () => collect.start(), title: "采集一轮（自动补全薪资+JD，2-4分钟）" }, collect.running ? "采集中…" : "采集"),
-      h(Btn, { disabled: enrich.running, onClick: () => enrich.start({ limit: 20 }) }, enrich.running ? "补全中…" : "补全"),
-      h(Btn, { disabled: match.running, onClick: () => match.start({ limit: 10 }), title: "LLM 匹配评估" }, match.running ? "匹配中…" : "智能匹配")),
+        draft.running ? "文案生成中…" : "✍ 生成打招呼文案 (" + Math.min(pickedIds.length, 10) + ")") : null,
+      pickedIds.length > 10 ? h(Meta, null, "最多10个/批") : null,
+      h(Btn, { kind: "accent", disabled: collect.running, onClick: () => collect.start(), title: "采集→补全薪资JD→AI匹配打分，一条龙约3-5分钟" }, collect.running ? "采集中…" : "采集")),
     h(TaskBar),
     // 筛选
     h("div", { style: { display: "flex", gap: 6, margin: "8px 0", flexWrap: "wrap", alignItems: "center" } },
