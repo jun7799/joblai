@@ -1,1 +1,593 @@
-utf-8
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JobLai · 求职伴侣</title>
+<style>
+:root{
+  --paper:#faf9f5; --ink:#1f1d1a; --ink-2:#45413b; --ink-3:#75716a;
+  --line:#e0dcd0; --cream:#f0eee6; --accent:#b4552f; --accent-bg:rgba(180,85,47,.08);
+  --ok:#2e7d4f; --warn:#a05a00; --mono:Consolas,"JetBrains Mono",monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:var(--paper);color:var(--ink);font-size:13.5px}
+header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:2px solid var(--ink);flex-wrap:wrap}
+.logo{font-size:19px;font-weight:800;letter-spacing:.05em}
+.logo b{color:var(--accent)}
+.stats{display:flex;gap:8px;flex-wrap:wrap}
+.stat{background:var(--cream);border-radius:8px;padding:3px 10px;font-size:12px;color:var(--ink-2)}
+.stat b{font-family:var(--mono);color:var(--ink)}
+.stat.total{background:var(--accent-bg)} .stat.total b{color:var(--accent)}
+.stat.today{background:var(--accent-bg)} .stat.today b{color:var(--accent)}
+.spacer{flex:1}
+.cdp-dot{width:8px;height:8px;border-radius:50%;background:#c33;display:inline-block;margin-right:5px}
+.cdp-dot.ok{background:var(--ok)}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 14px;cursor:pointer}
+button:hover{border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{background:#8c2f1b;border-color:#8c2f1b;color:#fff}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.sm{padding:3px 10px;font-size:12px}
+.filters{display:flex;gap:8px;padding:12px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
+select,input,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:5px 10px;background:#fff}
+input[type=search]{width:200px}
+label.inline{font-size:12.5px;color:var(--ink-2);display:flex;align-items:center;gap:4px;cursor:pointer}
+.setup-bar{margin:10px 22px 0;border:1px solid rgba(160,90,0,.35);background:#fdf6ec;border-radius:10px;padding:8px 14px;font-size:12.5px;color:var(--warn)}
+.collect-box{margin:12px 22px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 14px;display:none}
+.collect-box.show{display:block}
+.collect-log{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);max-height:180px;overflow:auto;margin-top:8px;white-space:pre-wrap}
+.risk{font-size:11.5px;color:var(--warn);margin-top:6px}
+.tab-nav{display:flex;gap:2px;padding:0 22px;border-bottom:1px solid var(--line);margin-top:8px}
+.tab-btn{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;padding:9px 16px;font-size:13.5px;color:var(--ink-3);cursor:pointer}
+.tab-btn:hover{color:var(--ink-2)}
+.tab-btn.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.tab-page{display:none}
+.tab-page.on{display:block}
+details.box{width:calc(100% - 44px);margin:10px 22px 0;border:1px solid var(--line);border-radius:10px;background:#fff;padding:8px 14px}
+details.box summary{cursor:pointer;font-weight:600;font-size:13px}
+details.box[open]{padding-bottom:12px}
+table{width:calc(100% - 44px);margin:14px 22px;border-collapse:collapse}
+th{font-size:11px;letter-spacing:.1em;color:var(--ink-3);text-align:left;border-bottom:1.5px solid var(--ink);padding:6px 8px;font-weight:600}
+td{border-bottom:1px solid var(--line);padding:7px 8px;vertical-align:top}
+tr:hover td{background:#fff}
+.score{display:inline-block;min-width:26px;text-align:center;font-family:var(--mono);font-weight:700;border-radius:6px;padding:1px 5px;font-size:12px}
+.s5{background:#1f5c3f;color:#fff}.s4{background:var(--accent);color:#fff}.s3{background:var(--cream);color:var(--ink-2)}.s2,.s1{background:#eee;color:var(--ink-3)}
+.llm{font-family:var(--mono);font-size:13px;font-weight:700;cursor:help}
+.llm.l9{color:#1f5c3f}.llm.l7{color:var(--accent)}.llm.l6{color:#a08000}.llm.l4{color:var(--ink-3)}
+.llm-none{color:#c9c4b8;cursor:help}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.salary{font-family:var(--mono);font-size:12px}
+.status-select{border:none;background:transparent;font:inherit;color:var(--ink-2);cursor:pointer;padding:2px}
+.status-select option{background:#fff}
+.notes{color:var(--ink-3);font-size:11.5px;max-width:200px}
+.fav{cursor:pointer;font-size:16px;color:#c9c4b8;user-select:none;line-height:1}
+.fav.on{color:var(--accent)}
+.seen{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.pager{display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:10px 22px;color:var(--ink-3)}
+#toast{position:fixed;bottom:20px;right:20px;background:var(--ink);color:#fff;border-radius:10px;padding:9px 16px;font-size:12.5px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:99}
+#toast.show{opacity:.95}
+.greet-item{border-top:1px solid var(--line);padding:8px 0}
+.greet-item:first-child{border-top:none}
+.greet-head{font-size:12.5px;color:var(--ink-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.greet-msg{font-size:13px;color:var(--ink);line-height:1.7;margin-top:4px;background:var(--cream);border-radius:8px;padding:8px 12px}
+.greet-tools{display:flex;gap:8px;align-items:center;margin:10px 0 4px;flex-wrap:wrap}
+.bar-row{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:11.5px}
+.bar-day{font-family:var(--mono);color:var(--ink-3);width:46px}
+.bar{height:12px;background:var(--accent);border-radius:3px;min-width:2px;opacity:.85}
+.bar.n2{background:#1f5c3f}
+.bar-num{font-family:var(--mono);color:var(--ink-2)}
+.iv-item{border-top:1px solid var(--line);padding:10px 0}
+.iv-item:first-child{border-top:none}
+.iv-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+.iv-tag{font-size:11px;background:var(--cream);border-radius:6px;padding:1px 8px;color:var(--ink-2)}
+textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
+.plan-block{background:var(--cream);border-radius:8px;padding:10px 12px;margin-top:6px;font-size:12.5px;line-height:1.7;white-space:pre-wrap}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Job<b>Lai</b> <span style="font-size:11px;color:var(--ink-3);font-weight:400">求职伴侣</span></div>
+  <div class="stats" id="stats"></div>
+  <div class="spacer"></div>
+  <span style="font-size:12px;color:var(--ink-3)"><span class="cdp-dot" id="cdpDot"></span>CDP</span>
+  <span style="font-size:12px;color:var(--ink-3)"><span class="cdp-dot" id="dshDot"></span>DSH</span>
+  <button id="btnCollect" class="primary">采集一轮</button>
+  <button id="btnEnrich" title="列表页薪资被Boss加密，开详情页取真实薪资+JD正文">补全详情</button>
+  <button id="btnDraft" title="收藏★岗位交给 DSH 生成打招呼文案">生成文案</button>
+  <button id="btnMatch" title="LLM 评估简历与岗位匹配度（分数≥4或收藏）">智能匹配</button>
+</header>
+
+<div class="setup-bar" id="setupBar" style="display:none"></div>
+
+<nav class="tab-nav" id="tabNav">
+  <button class="tab-btn on" data-tab="jobs" onclick="showTab('jobs')">职位</button>
+  <button class="tab-btn" data-tab="greet" onclick="showTab('greet')">打招呼</button>
+  <button class="tab-btn" data-tab="interview" onclick="showTab('interview')">面试</button>
+  <button class="tab-btn" data-tab="resume" onclick="showTab('resume')">简历</button>
+  <button class="tab-btn" data-tab="funnel" onclick="showTab('funnel')">漏斗</button>
+  <button class="tab-btn" data-tab="strategy" onclick="showTab('strategy')">⚙ 策略</button>
+</nav>
+
+<div class="collect-box" id="collectBox">
+  <b id="taskTitle">任务进行中…</b><span id="collectSummary" style="color:var(--ink-3);margin-left:10px"></span>
+  <div class="collect-log" id="collectLog"></div>
+
+
+
+
+<div class="tab-page on" id="tab-jobs">
+<div id="pickBar" style="display:none;margin:10px 22px 0;border:1px solid rgba(180,85,47,.4);background:var(--accent-bg);border-radius:10px;padding:8px 14px;font-size:12.5px"></div>
+
+<div class="filters">
+  <select id="fStatus">
+    <option value="">全部状态</option>
+    <option>新发现</option><option>已打招呼</option><option>已回复</option><option>约面试</option>
+    <option>面试中</option><option>已拒</option><option>offer</option><option>不合适</option>
+  </select>
+  <select id="fCity"><option value="">全部城市</option></select>
+  <select id="fScore">
+    <option value="0">全部匹配度</option><option value="90">≥90 强烈推荐</option><option value="75">≥75 推荐</option><option value="60">≥60 可投</option><option value="pending">待评估</option>
+  </select>
+  <input type="search" id="fQ" placeholder="搜职位 / 公司…">
+  <select id="fSort">
+    <option value="newest">按收录时间</option>
+    <option value="score">按AI匹配分</option>
+  </select>
+  <label class="inline"><input type="checkbox" id="fFav" style="accent-color:var(--accent)"> 仅收藏</label>
+  <span style="font-size:11.5px;color:var(--ink-3)">共 <b id="total" style="font-family:var(--mono)">0</b> 条</span>
+</div>
+
+  <div class="risk">⚠ 自动化操作有账号风控风险：采集 ≤2 次/天、打招呼有每日上限与随机间隔，请勿绕过。</div>
+</div>
+
+
+
+
+
+<table>
+  <thead><tr>
+    <th style="width:30px">✍</th><th style="width:34px">★</th><th style="width:52px">AI匹配</th><th>职位</th><th style="width:100px">薪资</th><th style="width:140px">公司</th>
+    <th style="width:52px">城市</th><th style="width:70px">经验</th><th style="width:52px">收录</th><th style="width:88px">状态</th><th style="width:32px">🎤</th><th>推荐理由 / 备注</th>
+  </tr></thead>
+  <tbody id="tbody"></tbody>
+</table>
+
+<div class="pager">
+  <button id="prevPage">上一页</button>
+  <span id="pageInfo">1 / 1</span>
+  <button id="nextPage">下一页</button>
+</div>
+
+<div id="toast"></div>
+
+</div><!-- /tab-jobs -->
+
+<div class="tab-page" id="tab-greet">
+<h3 style="margin:12px 22px 0;font-size:15px">📨 打招呼文案与发送 <span id="greetQuota" style="font-weight:400;color:var(--ink-3);font-size:12px"></span></h3>
+
+  <div class="greet-tools">
+    <button class="sm" onclick="selAllDrafts(true)">全选</button>
+    <button class="sm" onclick="selAllDrafts(false)">清空</button>
+    <button class="sm" id="btnDryRun">彩排（不真发）</button>
+    <button class="sm danger" id="btnSend">发送选中</button>
+  </div>
+  <div id="greetList"></div>
+
+</div>
+
+<div class="tab-page" id="tab-interview">
+<h3 style="margin:12px 22px 0;font-size:15px">🎤 面试准备与复盘</h3>
+
+  <div class="greet-tools">
+    岗位ID <input type="number" id="ivJobId" style="width:80px">
+    轮次 <select id="ivRound"><option>一面</option><option>二面</option><option>三面</option><option>HR面</option><option>终面</option></select>
+    <button class="sm primary" id="btnIvPrep">生成面试准备</button>
+    <span style="font-size:11.5px;color:var(--ink-3)">（岗位ID见职位列表；面试后新增记录，粘贴转写文字后复盘）</span>
+  </div>
+  <div id="ivList"></div>
+
+</div>
+
+<div class="tab-page" id="tab-resume">
+<h3 style="margin:12px 22px 0;font-size:15px">📄 简历工坊</h3>
+
+  <div id="resumeList" style="margin-top:8px"></div>
+  <div class="greet-tools">
+    <button class="sm" onclick="toggleRvForm('rvImport')">📥 导入已有简历（粘贴 md）</button>
+    <button class="sm primary" onclick="toggleRvForm('rvGen')">✨ 访谈式生成新简历</button>
+  </div>
+  <div id="rvImport" style="display:none;margin-top:8px">
+    <input id="rvImpName" placeholder="简历名称（如：AI产品经理版）" style="width:240px">
+    <textarea class="wide" id="rvImpContent" placeholder="粘贴简历 Markdown 全文"></textarea>
+    <button class="sm" onclick="importResume()">存档</button>
+  </div>
+  <div id="rvGen" style="display:none;margin-top:8px">
+    <div style="font-size:12px;color:var(--ink-3);margin-bottom:6px">填写越全生成越好；「旧简历」和「目标JD」两项可选但强烈推荐。生成约 2-4 分钟（两步：正文 + 打印版排版）。</div>
+    <input id="rvName" placeholder="简历名称（如：投大黄鹅定制版）" style="width:240px;margin-bottom:6px">
+    <div id="rvQuestions"></div>
+    <button class="sm primary" style="margin-top:8px" onclick="generateResume()">开始生成</button>
+  </div>
+
+</div>
+
+<div class="tab-page" id="tab-funnel">
+<h3 style="margin:12px 22px 0;font-size:15px">📊 求职漏斗（近 14 天收录 / 打招呼）</h3>
+
+  <div id="funnelList" style="padding-top:6px"></div>
+
+</div>
+
+<div class="tab-page" id="tab-strategy">
+<h3 style="margin:12px 22px 0;font-size:15px">⚙ 抓取与匹配策略 <span style="font-weight:400;color:var(--ink-3);font-size:12px">（保存即生效；也可在 DSH 里对管家说）</span></h3>
+
+  <div id="strategyForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 16px;padding:10px 4px 4px"></div>
+  <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+    <button class="primary sm" onclick="saveStrategy()">保存策略</button>
+    <span id="strategyMsg" style="font-size:12px;color:var(--ink-3)"></span>
+  </div>
+
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = { page: 1, pageSize: 50, total: 0, picked: {} };
+const STATUS = ['新发现','已打招呼','已回复','约面试','面试中','已拒','offer','不合适'];
+
+function togglePick(id, v){ state.picked[id]=v; renderPickBar(); }
+function pickedIds(){ return Object.entries(state.picked).filter(([,v])=>v).map(([k])=>Number(k)); }
+function renderPickBar(){
+  const n = pickedIds().length;
+  const bar = document.getElementById('pickBar');
+  if (!bar) return;
+  bar.style.display = n ? '' : 'none';
+  bar.innerHTML = n ? `已选 ${n} 个岗位 <button class="primary sm" onclick="genPicked()" ${n>10?'disabled title="最多10个/批"':''}>✍ 生成打招呼文案${n>10?'（超10上限）':''}</button> <button class="sm" onclick="clearPick()">取消选择</button>` : '';
+}
+async function genPicked(){
+  const ids = pickedIds().slice(0, 10);
+  if (!ids.length) return;
+  clearPick();
+  showTab('greet');
+  await runTask('/api/greet-draft', '文案生成', { ids });
+}
+function clearPick(){ state.picked = {}; renderPickBar(); load(); }
+function showTab(name){
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('.tab-page').forEach(p => p.classList.toggle('on', p.id === 'tab-' + name));
+  try { localStorage.setItem('jl.tab8601', name); } catch {}
+}
+(function(){ const t = localStorage.getItem('jl.tab8601'); if (t && document.getElementById('tab-' + t)) showTab(t); })();
+async function prepInterview(jobId, company){
+  const round = prompt('「' + company + '」面试轮次：', '一面');
+  if (!round) return;
+  showTab('interview');
+  await runTask('/api/interview-prep', '面试准备', { job_id: jobId, round });
+}
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2200); }
+function esc(s){return (s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}}
+function fmtDate(iso){ if(!iso) return '—'; const d=new Date(iso); return `${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+
+async function loadStats(){
+  const r = await (await fetch('/api/stats')).json();
+  $('#stats').innerHTML = `<span class="stat total">全部 <b>${r.total}</b></span>` +
+    (r.todayNew ? `<span class="stat today">今日新增 <b>+${r.todayNew}</b></span>` : '') +
+    r.byStatus.map(s=>`<span class="stat">${s.status} <b>${s.n}</b></span>`).join('');
+  const cdp = await (await fetch('/api/cdp-status')).json();
+  $('#cdpDot').classList.toggle('ok', !!cdp.ok);
+  $('#cdpDot').title = cdp.ok ? `CDP 正常（${cdp.tabs} tabs）` : ('CDP：' + (cdp.hint||''));
+  const dsh = await (await fetch('/api/dsh-status')).json();
+  $('#dshDot').classList.toggle('ok', !!dsh.ok);
+  $('#dshDot').title = dsh.ok ? `DSH：${dsh.provider}/${dsh.model}` : ('DSH：' + (dsh.hint||''));
+}
+
+async function load(){
+  const sv = $('#fScore').value;
+  const p = new URLSearchParams({ status:$('#fStatus').value, city:$('#fCity').value,
+    min_llm: sv === 'pending' ? 0 : sv, pending: sv === 'pending' ? 1 : 0,
+    q:$('#fQ').value, page:state.page, page_size:state.pageSize, fav_only:$('#fFav').checked?1:0, sort:$('#fSort').value });
+  const r = await (await fetch('/api/jobs?'+p)).json();
+  state.total = r.total; $('#total').textContent = r.total;
+  const pages = Math.max(1, Math.ceil(r.total/state.pageSize));
+  $('#pageInfo').textContent = `${state.page} / ${pages}`;
+  $('#tbody').innerHTML = r.items.map(j=>{
+    const llm = j.llm_score != null ? Number(j.llm_score) : null;
+    const reason = (j.llm_reason || '').replace(/^匹配：/, '').split('｜风险')[0];
+    const risk = (j.llm_reason || '').includes('｜风险') ? j.llm_reason.split('｜风险：')[1] : '';
+    const tier = llm == null ? '' : llm >= 90 ? 'l9' : llm >= 75 ? 'l7' : llm >= 60 ? 'l6' : 'l4';
+    return `
+    <tr>
+      <td>${j.status === '新发现' ? `<input type="checkbox" ${state.picked[j.id]?'checked':''} onchange="togglePick(${j.id}, this.checked)" style="accent-color:var(--accent)" title="勾选生成打招呼文案">` : ''}</td>
+      <td><span class="fav ${j.favorite?'on':''}" onclick="toggleFav(${j.id})" title="库ID: ${j.id}">${j.favorite?'★':'☆'}</span></td>
+      <td>${llm != null ? `<span class="llm ${tier}" title="${esc((reason ? '推荐：' + reason : '') + (risk ? '\n风险：' + risk : ''))}">${llm.toFixed(llm % 1 ? 1 : 0)}</span>` : '<span class="llm-none" title="尚未跑AI匹配（点「智能匹配」补齐）">—</span>'}</td>
+      <td><a href="${j.url}" target="_blank">${esc(j.title)}</a></td>
+      <td class="salary">${esc(j.salary)}</td>
+      <td>${esc(j.company)}</td>
+      <td>${esc(j.city)}</td>
+      <td style="color:var(--ink-3)">${esc(j.exp)}</td>
+      <td class="seen">${fmtDate(j.first_seen_at)}</td>
+      <td><select class="status-select" onchange="setStatus(${j.id}, this.value)">${STATUS.map(s=>`<option ${s===j.status?'selected':''}>${s}</option>`).join('')}</select></td>
+      <td><button class="sm" onclick="prepInterview(${j.id}, '${esc(j.company)}')" title="生成面试准备方案">🎤</button></td>
+      <td class="notes" title="${esc((reason ? 'AI推荐：' + reason + (risk ? '\n风险：' + risk : '') + '\n———\n' : '') + (j.notes || ''))}">${esc(reason || j.notes || '')}</td>
+    </tr>`}).join('') || '<tr><td colspan="11" style="color:var(--ink-3);text-align:center;padding:30px">暂无数据——点右上「采集一轮」试试</td></tr>';
+}
+
+async function setStatus(id, status){
+  const r = await (await fetch('/api/jobs/'+id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({status}) })).json();
+  if (r.ok) { toast(`已更新为「${status}」`); loadStats(); }
+}
+async function toggleFav(id){
+  const r = await (await fetch('/api/jobs/'+id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({favorite:'toggle'}) })).json();
+  if (r.ok) { toast(r.favorite ? '已收藏 ★' : '已取消收藏'); load(); }
+}
+
+/* ============ 文案与发送 ============ */
+async function loadGreetings(){
+  const st = await (await fetch('/api/greet-send/status')).json();
+  if (st.quota) $('#greetQuota').textContent = `（今日已发 ${st.quota.used}/${st.quota.limit}）`;
+  const gs = await (await fetch('/api/greetings')).json();
+  $('#greetList').innerHTML = gs.length ? gs.map(g=>{
+    const sent = g.result && g.result !== '草稿';
+    return `
+    <div class="greet-item" style="${sent?'opacity:.6':''}">
+      <div class="greet-head">
+        <input type="checkbox" class="greet-cb" value="${g.id}" style="accent-color:var(--accent)" ${sent?'disabled':''}>
+        <b>${esc(g.company||'')}</b> · ${esc((g.title||'').slice(0,26))} <span class="salary">${esc(g.salary||'')}</span>
+        ${sent ? `<span class="iv-tag" style="color:var(--ok)">✓ ${esc(g.result)} ${g.sent_at?esc(g.sent_at.slice(5,10)):''}</span>` : '<span class="iv-tag" style="color:var(--accent)">草稿</span>'}
+        ${sent?'':`<button class="sm" onclick="editGreet(${g.id})">✏ 改</button>`}
+      </div>
+      <div class="greet-msg" id="gm-${g.id}">${esc(g.message)}</div>
+    </div>`}).join('') : '<div style="color:var(--ink-3);padding:8px 0">暂无文案——职位列表勾选岗位点「生成文案」，或收藏★后生成</div>';
+}
+function selAllDrafts(v){ document.querySelectorAll('.greet-cb:not(:disabled)').forEach(c=>c.checked=v); }
+async function editGreet(id){
+  const el = document.getElementById('gm-' + id);
+  if (!el || el.dataset.editing) return;
+  el.dataset.editing = '1';
+  const orig = el.textContent;
+  el.innerHTML = `<textarea style="width:100%;min-height:90px;font:inherit">${orig}</textarea><div style="margin-top:4px"><button class="primary sm" onclick="saveGreet(${id})">保存</button> <button class="sm" onclick="loadGreetings()">取消</button></div>`;
+}
+async function saveGreet(id){
+  const ta = document.querySelector('#gm-' + id + ' textarea');
+  if (!ta) return;
+  const r = await (await fetch('/api/greetings/'+id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message: ta.value}) })).json();
+  toast(r.ok ? '文案已更新' : r.error);
+  if (r.ok) loadGreetings();
+}
+function selectedIds(){ return Array.from(document.querySelectorAll('.greet-cb:checked')).map(c=>Number(c.value)); }
+
+$('#btnDryRun').onclick = () => sendGreets(true);
+$('#btnSend').onclick = () => sendGreets(false);
+async function sendGreets(dryRun){
+  const ids = selectedIds();
+  if (!ids.length) { toast('先勾选要发送的文案'); return; }
+  const msg = dryRun
+    ? `彩排 ${ids.length} 条：真实打开职位页、点沟通、验证并输入文案，但【不点发送】。\n注意：点「沟通」本身就会与对方建立会话（Boss 机制）——同一岗位彩排一次即可。确认？`
+    : `⚠ 真实发送 ${ids.length} 条打招呼（走你登录的 Boss 账号）。\n- 已自动验证对象（不匹配不发）\n- 有账号风控风险，请自行把控\n确认发送？`;
+  if (!confirm(msg)) return;
+  await runTask('/api/greet-send', dryRun ? '彩排' : '发送', { ids, dry_run: dryRun });
+}
+
+/* ============ 任务通用（采集/补全/文案/匹配/发送/面试） ============ */
+const TASK_META = {
+  '/api/collect': { hint: '将打开 Chrome 采集 Boss 职位，采集完自动开详情页补全真实薪资+JD（约 2-4 分钟）', summarize: r => `新增 ${r?.new}，更新 ${r?.updated}，薪资补全 ${r?.enriched ?? 0}` },
+  '/api/enrich': { hint: '将打开 Chrome 逐个开详情页取真实薪资+JD（每个 2-4s）', summarize: r => `检查 ${r?.checked ?? 0}，修复 ${r?.fixed ?? 0}` },
+  '/api/greet-draft': { hint: '收藏★岗位交给 DSH 模型生成定制文案（1-3 分钟）', summarize: r => `${r?.saved ?? 0} 条文案已生成（${r?.model ?? ''}）` },
+  '/api/greet-send': { hint: '', summarize: r => r?.dryRun ? `彩排完成：链路正常 ${r?.ok} 条` : `发送成功 ${r?.ok}，跳过 ${r?.skip}` },
+  '/api/match': { hint: 'LLM 评估简历与岗位匹配度（1-3 分钟）', summarize: r => `已匹配 ${r?.matched ?? 0} 个（${r?.model ?? ''}）` },
+  '/api/interview-prep': { hint: 'DSH 生成面试准备方案（1-3 分钟）', summarize: r => '面试准备已生成，见面试区' },
+  '/api/interview-review': { hint: 'DSH 复盘面试记录（1-3 分钟）', summarize: r => '复盘完成，见面试区' },
+};
+async function runTask(endpoint, label, body = {}){
+  const meta = TASK_META[endpoint] || { hint: '' };
+  if (meta.hint && !confirm(`${meta.hint}。\n${endpoint.includes('send') && !body.dry_run ? '⚠ 自动化操作有账号风控风险。' : ''}继续？`)) return;
+  const r = await (await fetch(endpoint, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })).json();
+  if (!r.ok) { toast(r.error || '启动失败'); return; }
+  $('#collectBox').classList.add('show');
+  document.querySelectorAll('header button').forEach(b=>b.disabled=true);
+  let cur = { endpoint, label, meta };
+  $('#taskTitle').textContent = label + '进行中…';
+  $('#collectSummary').textContent = '';
+  const timer = setInterval(async () => {
+    const s = await (await fetch(cur.endpoint + '/status')).json();
+    $('#collectLog').textContent = (s.logs||[]).map(l=>`[${l.step}] ${l.msg}`).join('\n');
+    $('#collectLog').scrollTop = 1e9;
+    if (!s.running) {
+      clearInterval(timer);
+      document.querySelectorAll('header button').forEach(b=>b.disabled=false);
+      $('#taskTitle').textContent = cur.label + '完成';
+      $('#collectSummary').textContent = s.error ? `失败：${s.error}` : cur.meta.summarize(s.lastResult);
+      toast(s.error ? cur.label + '失败' : cur.label + '完成');
+      refreshAll();
+    }
+  }, 2000);
+}
+
+/* ============ 策略配置 ============ */
+const STRATEGY_DEFS = [
+  { key: 'keywords', label: '搜索关键词（逗号分隔）', type: 'csv' },
+  { key: 'cities', label: '城市（逗号分隔）', type: 'csv' },
+  { key: 'max_per_city', label: '每城市抓取上限（5-100）', type: 'int' },
+  { key: 'min_salary_k', label: '薪资下限 K（0=不过滤）', type: 'int' },
+  { key: 'exclude_keywords', label: '标题排除词（逗号分隔）', type: 'csv' },
+  { key: 'match_auto', label: '采集后自动 LLM 匹配', type: 'bool' },
+  { key: 'greet_daily_limit', label: '打招呼每日上限（1-50）', type: 'int' },
+];
+async function loadStrategy(){
+  const r = await (await fetch('/api/strategy')).json();
+  const s = r.strategy;
+  $('#strategyForm').innerHTML = STRATEGY_DEFS.map(d => {
+    const v = s[d.key];
+    if (d.type === 'bool') return `<label class="inline" style="justify-content:flex-start"><input type="checkbox" id="st-${d.key}" ${v ? 'checked' : ''} style="accent-color:var(--accent)"> ${d.label}</label>`;
+    return `<label style="font-size:12px;color:var(--ink-3);display:flex;flex-direction:column;gap:3px">${d.label}<input id="st-${d.key}" value="${esc(d.type === 'csv' ? (v || []).join(', ') : v)}" style="width:100%"></label>`;
+  }).join('');
+}
+async function saveStrategy(){
+  const body = {};
+  for (const d of STRATEGY_DEFS) {
+    const el = $('#st-' + d.key);
+    if (!el) continue;
+    body[d.key] = d.type === 'bool' ? el.checked : d.type === 'int' ? Number(el.value) : el.value;
+  }
+  const r = await (await fetch('/api/strategy', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) })).json();
+  $('#strategyMsg').textContent = r.ok ? '✅ 已保存并即时生效（下一轮采集按新策略执行）' : '❌ ' + r.error;
+  if (r.ok) { toast('策略已保存'); loadCities(); setTimeout(()=>$('#strategyMsg').textContent='', 4000); }
+}
+
+/* ============ 简历工坊 ============ */
+let RV_QUESTIONS = [];
+async function loadResumes(){
+  const rs = await (await fetch('/api/resumes')).json();
+  $('#resumeList').innerHTML = rs.length ? rs.map(r=>`
+    <div class="greet-item"><div class="greet-head">
+      ${r.is_core ? '⭐' : '☆'} <b>${esc(r.name)}</b>
+      <span class="iv-tag">${esc(r.category||'')}</span>
+      <span style="font-size:11.5px;color:var(--ink-3)">${fmtDate(r.created_at)}</span>
+      <span class="spacer"></span>
+      <button class="sm" onclick="dlResume(${r.id},'md')">md</button>
+      <button class="sm" onclick="dlResume(${r.id},'html')">html</button>
+      ${r.is_core ? '<span class="iv-tag" style="color:var(--accent)">核心简历</span>' : `<button class="sm" onclick="setCore(${r.id})">设为核心</button>`}
+    </div></div>`).join('') : '<div style="color:var(--ink-3);padding:6px 0">暂无简历档案——导入或生成一份</div>';
+}
+async function loadRvQuestions(){
+  RV_QUESTIONS = await (await fetch('/api/resume-questions')).json();
+  $('#rvQuestions').innerHTML = RV_QUESTIONS.map((x,i)=>`
+    <div style="margin-top:8px">
+      <div style="font-size:12.5px;color:var(--ink-2)">${i+1}. ${esc(x.q)}</div>
+      <textarea class="wide" id="rvq-${x.key}" style="min-height:${['experience','achievements','projects','target_jd','base_resume'].includes(x.key)?110:54}px"></textarea>
+    </div>`).join('');
+}
+function toggleRvForm(id){
+  const el = $('#'+id);
+  el.style.display = el.style.display === 'none' ? '' : 'none';
+  if (id === 'rvGen' && !RV_QUESTIONS.length) loadRvQuestions();
+}
+async function importResume(){
+  const r = await (await fetch('/api/resumes/import', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: $('#rvImpName').value, content: $('#rvImpContent').value }) })).json();
+  if (r.ok) { toast('已存档 #' + r.id + ' ' + r.name); loadResumes(); } else toast(r.error);
+}
+async function generateResume(){
+  const answers = {};
+  RV_QUESTIONS.forEach(x => { const v = $('#rvq-'+x.key)?.value?.trim(); if (v) answers[x.key] = v; });
+  if (Object.keys(answers).length < 3) { toast('至少填写 3 项（建议：定位/经历/成果）'); return; }
+  await runTask('/api/resume-generate', '简历生成', { answers, name: $('#rvName').value });
+}
+async function setCore(id){
+  const r = await (await fetch('/api/resumes/'+id+'/core', { method:'PATCH' })).json();
+  if (r.ok) { toast('已设为核心简历（文案/匹配/面试将基于它）'); loadResumes(); loadSetup(); } else toast(r.error);
+}
+async function dlResume(id, fmt){
+  const r = await (await fetch(`/api/resumes/${id}/file?format=${fmt}`)).json();
+  if (r.error) { toast(r.error); return; }
+  const blob = new Blob([r.content], { type: fmt === 'html' ? 'text/html' : 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `resume_${id}.${fmt}`;
+  a.click();
+}
+
+/* ============ 面试 ============ */
+async function loadInterviews(){
+  const ivs = await (await fetch('/api/interviews')).json();
+  $('#ivList').innerHTML = ivs.length ? ivs.map(i=>`
+    <div class="iv-item">
+      <div class="iv-head">
+        <b>#${i.id}</b> ${esc(i.company||'')} · ${esc((i.title||'').slice(0,24))}
+        <span class="iv-tag">${esc(i.round||'')}</span>
+        ${i.interviewer ? `<span class="iv-tag">${esc(i.interviewer)}</span>` : ''}
+        <button class="sm" onclick="toggleIv(${i.id})">展开/收起</button>
+      </div>
+      <div id="iv-${i.id}" style="display:none">
+        <textarea class="wide" id="ivt-${i.id}" placeholder="粘贴面试问答文字记录（面试后填写；录音请先自行转写）">${esc(i.transcript||'')}</textarea>
+        <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap">
+          <button class="sm" onclick="saveIv(${i.id})">保存记录</button>
+          <button class="sm primary" onclick="reviewIv(${i.id})">AI 复盘</button>
+        </div>
+        ${renderPlan(i)}
+      </div>
+    </div>`).join('') : '<div style="color:var(--ink-3);padding:8px 0">暂无面试记录——输入岗位ID点「生成面试准备」创建第一条</div>';
+}
+function renderPlan(i){
+  let out = '';
+  try {
+    const a = JSON.parse(i.analysis||'null');
+    if (a) {
+      if (a.intro) out += `<div class="plan-block"><b>🎤 自我介绍（90s）</b>\n${esc(a.intro)}</div>`;
+      if (a.questions) out += `<div class="plan-block"><b>📋 题组（${a.questions.length}题）</b>\n${a.questions.map((q,x)=>`${x+1}. ${esc(q.question)}\n   考察：${esc(q.focus)}\n   建议：${esc(q.advice)}`).join('\n')}</div>`;
+      if (a.risks) out += `<div class="plan-block"><b>⚠ 最可能被挑战的点</b>\n${a.risks.map(r=>'· '+esc(r)).join('\n')}</div>`;
+      if (a.score) out += `<div class="plan-block"><b>📊 复盘评分：${esc(a.score)}/10</b>\n<b>好：</b>\n${(a.good||[]).map(x=>'· '+esc(x)).join('\n')}\n<b>差：</b>\n${(a.bad||[]).map(x=>'· '+esc(x)).join('\n')}\n<b>答题改进：</b>\n${(a.answers||[]).map(x=>'· '+esc(x.question)+' → '+esc(x.better)).join('\n')}\n<b>下一步：</b>\n${(a.actions||[]).map(x=>'· '+esc(x)).join('\n')}</div>`;
+    }
+  } catch {}
+  return out;
+}
+function toggleIv(id){ const el = $('#iv-'+id); el.style.display = el.style.display==='none' ? '' : 'none'; }
+async function saveIv(id){
+  const r = await (await fetch('/api/interviews/'+id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({transcript: $('#ivt-'+id).value}) })).json();
+  toast(r.ok ? '已保存' : '保存失败');
+}
+async function reviewIv(id){
+  await saveIv(id);
+  await runTask('/api/interview-review', '面试复盘', { interview_id: id });
+}
+$('#btnIvPrep').onclick = () => {
+  const jobId = Number($('#ivJobId').value);
+  if (!jobId) { toast('先填岗位ID——鼠标悬停职位列表★上即可看到库ID'); return; }
+  runTask('/api/interview-prep', '面试准备', { job_id: jobId, round: $('#ivRound').value });
+};
+
+/* ============ 漏斗 ============ */
+async function loadFunnel(){
+  const f = await (await fetch('/api/funnel?days=14')).json();
+  const map = {};
+  (f.daily||[]).forEach(d => { (map[d.d] = map[d.d] || {n:0,g:0}).n = d.n; });
+  (f.greeted||[]).forEach(d => { (map[d.d] = map[d.d] || {n:0,g:0}).g = d.n; });
+  const days = Object.keys(map).sort().slice(-14);
+  const max = Math.max(1, ...days.map(d=>Math.max(map[d].n, map[d].g)));
+  $('#funnelList').innerHTML = days.length ? days.map(d=>`
+    <div class="bar-row"><span class="bar-day">${d.slice(5)}</span>
+      <span class="bar" style="width:${map[d].n/max*260}px" title="新增 ${map[d].n}"></span><span class="bar-num">${map[d].n||''}</span>
+      <span class="bar n2" style="width:${map[d].g/max*260}px" title="打招呼 ${map[d].g}"></span><span class="bar-num" style="color:#1f5c3f">${map[d].g||''}</span>
+    </div>`).join('') + '<div style="font-size:11px;color:var(--ink-3);margin-top:4px">■ 橙=当日新增收录 ■ 绿=当日打招呼</div>'
+    : '<div style="color:var(--ink-3)">暂无时间序列数据（JobLai 采集的岗位会按日统计）</div>';
+}
+
+/* ============ 配置检查 + 向导提示 ============ */
+async function loadSetup(){
+  const checks = await (await fetch('/api/setup-check')).json();
+  const ob = await (await fetch('/api/onboarding')).json();
+  if (!ob.done && !ob.skipped) {
+    const doneN = Object.values(ob.steps).filter(s=>s.done).length;
+    $('#setupBar').style.display = '';
+    $('#setupBar').innerHTML = `🚀 新手引导 ${doneN}/4 完成（${Object.values(ob.steps).map(s=>s.title+(s.done?'✅':'')).join(' · ')}）——完整向导在 <b>DSH 界面的 JobLai 侧栏</b>（未安装见 README），或 <a href="#" onclick="skipOb();return false" style="color:inherit">跳过</a>`;
+    return;
+  }
+  const bad = checks.filter(c=>!c.ok);
+  if (bad.length) {
+    $('#setupBar').style.display = '';
+    $('#setupBar').innerHTML = '⚙ 待完成配置：' + bad.map(c=>`<b>${esc(c.item)}</b>${c.hint?'（'+esc(c.hint)+'）':''}`).join('、') + ' —— 详见 README';
+  }
+}
+async function skipOb(){ await fetch('/api/onboarding/skip', {method:'POST'}); loadSetup(); }
+
+$('#btnCollect').onclick = () => runTask('/api/collect', '采集');
+$('#btnEnrich').onclick = () => runTask('/api/enrich', '补全');
+$('#btnDraft').onclick = () => runTask('/api/greet-draft', '文案生成');
+$('#btnMatch').onclick = () => runTask('/api/match', '智能匹配');
+['fStatus','fScore','fSort'].forEach(id=>$('#'+id).onchange=()=>{state.page=1;load()});
+$('#fQ').oninput = debounce(()=>{state.page=1;load()},400);
+$('#fCity').onchange=()=>{state.page=1;load()};
+$('#fFav').onchange=()=>{state.page=1;load()};
+$('#prevPage').onclick=()=>{if(state.page>1){state.page--;load()}};
+$('#nextPage').onclick=()=>{if(state.page<Math.ceil(state.total/state.pageSize)){state.page++;load()}};
+
+async function loadCities(){
+  const c = await (await fetch('/api/config')).json();
+  $('#fCity').innerHTML = '<option value="">全部城市</option>' + (c.cities||[]).map(x=>`<option>${x}</option>`).join('');
+}
+function refreshAll(){ load(); loadStats(); loadGreetings(); loadInterviews(); loadFunnel(); loadResumes(); }
+loadCities(); loadSetup(); loadStrategy(); refreshAll();
+</script>
+</body>
+</html>
