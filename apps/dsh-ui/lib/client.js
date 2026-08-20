@@ -192,7 +192,7 @@ window.__ModuleLoader__.load({
 		//#endregion
 		
 		//#region src/30-pages.js
-		utf-8
+		
 		//#endregion
 		
 		//#region src/40-dock.js
