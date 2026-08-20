@@ -109,7 +109,8 @@ export function createApi({ config, store }) {
         .run(transcript ?? null, follow_up ?? null, Number(p.id));
       return r.changes ? { ok: true } : { ok: false, error: 'not found' };
     },
-    'GET /api/interview-task/status': async () => ({ ...ivState, logs: ivState.logs.slice(-40) }),
+    'GET /api/interview-prep/status': async () => ({ ...ivState, logs: ivState.logs.slice(-40) }),
+    'GET /api/interview-review/status': async () => ({ ...ivState, logs: ivState.logs.slice(-40) }),
     'POST /api/interview-prep': async (q, p, body) => startTask(ivState, '面试准备', onLog => runInterviewPrep({
       config, store, jobId: body?.job_id, round: body?.round || '一面', onLog: (step, msg) => onLog({ step, msg }),
     })),
