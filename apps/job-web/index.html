@@ -18,6 +18,10 @@ header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:
 .stats{display:flex;gap:8px;flex-wrap:wrap}
 .stat{background:var(--cream);border-radius:8px;padding:3px 10px;font-size:12px;color:var(--ink-2)}
 .stat b{font-family:var(--mono);color:var(--ink)}
+.stat{transition:all .15s}
+.stat:hover{border-color:var(--accent);transform:translateY(-1px)}
+.stat.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.stat.active b{color:#fff}
 .stat.total{background:var(--accent-bg)} .stat.total b{color:var(--accent)}
 .stat.today{background:var(--accent-bg)} .stat.today b{color:var(--accent)}
 .spacer{flex:1}
@@ -260,10 +264,12 @@ async function prepInterview(jobId, company){
   showTab('interview');
   await runTask('/api/interview-prep', '面试准备', { job_id: jobId, round });
 }
-function statClick(status, special){
+function statClick(status, special, el){
   showTab('jobs');
-  if (special === 'today') { $('#fScore').value = '0'; $('#fStatus').value = ''; $('#fQ').value = ''; state.page = 1; load(); toast('按收录时间展示最新岗位'); return; }
-  if (special === 'fav') { $('#fFav').checked = true; $('#fStatus').value = ''; state.page = 1; load(); toast('已筛选收藏岗位'); return; }
+  document.querySelectorAll('.stat').forEach(s => s.classList.remove('active'));
+  if (el) el.classList.add('active');
+  if (special === 'today') { $('#fScore').value='0'; $('#fStatus').value=''; $('#fQ').value=''; $('#fFav').checked=false; state.page=1; load(); toast('按收录时间展示最新岗位'); return; }
+  if (special === 'fav') { $('#fFav').checked=true; $('#fStatus').value=''; state.page=1; load(); toast('已筛选收藏岗位'); return; }
   $('#fFav').checked = false;
   $('#fStatus').value = status;
   state.page = 1; load();
@@ -277,10 +283,10 @@ function fmtDate(iso){ if(!iso) return '—'; const d=new Date(iso); return `${S
 async function loadStats(){
   const r = await (await fetch('/api/stats')).json();
   const fav = await (await fetch('/api/jobs?fav_only=1&page_size=1')).json();
-  $('#stats').innerHTML = `<span class="stat total" style="cursor:pointer" onclick="statClick('')">全部 <b>${r.total}</b></span>` +
-    (r.todayNew ? `<span class="stat today" style="cursor:pointer" onclick="statClick('','today')">今日新增 <b>+${r.todayNew}</b></span>` : '') +
-    (fav.total ? `<span class="stat" style="cursor:pointer;border-color:var(--accent)" onclick="statClick('','fav')">★收藏 <b>${fav.total}</b></span>` : '') +
-    r.byStatus.map(s=>`<span class="stat" style="cursor:pointer" onclick="statClick('${s.status}')" title="点击筛选${s.status}">${s.status} <b>${s.n}</b></span>`).join('');
+  $('#stats').innerHTML = `<span class="stat total" style="cursor:pointer" onclick="statClick('','',this)">全部 <b>${r.total}</b></span>` +
+    (r.todayNew ? `<span class="stat today" style="cursor:pointer" onclick="statClick('','today',this)">今日新增 <b>+${r.todayNew}</b></span>` : '') +
+    (fav.total ? `<span class="stat" style="cursor:pointer;border-color:var(--accent)" onclick="statClick('','fav',this)">★收藏 <b>${fav.total}</b></span>` : '') +
+    r.byStatus.map(s=>`<span class="stat" style="cursor:pointer" onclick="statClick('${s.status}','',this)" title="点击筛选${s.status}">${s.status} <b>${s.n}</b></span>`).join('');
   const cdp = await (await fetch('/api/cdp-status')).json();
   $('#cdpDot').classList.toggle('ok', !!cdp.ok);
   $('#cdpDot').title = cdp.ok ? `CDP 正常（${cdp.tabs} tabs）` : ('CDP：' + (cdp.hint||''));

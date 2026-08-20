@@ -42,13 +42,25 @@ function JobsPane() {
   const onStatus = async (id, v) => { await patch("/api/jobs/" + id, { status: v }); refreshAll(); };
   const pickedIds = Object.entries(picked).filter(([, v]) => v).map(([k]) => Number(k));
 
+  // 统计 chip 点击：设筛选 + 高亮
+  const [activeStat, setActiveStat] = React.useState("");
+  const favCount = useJson("/api/jobs?fav_only=1&page_size=1");
+  const statClick = (st, special) => {
+    setActiveStat(special || st || "all");
+    setPage(1);
+    if (special === "fav") { setFavOnly(true); setStatus(""); return; }
+    setFavOnly(false); setStatus(st);
+  };
+
   return h("div", null,
-    // 统计
+    // 统计（可点击筛选 + 选中高亮）
     st.loading ? h(Spin) : st.error ? h(Empty, null, "JobLai 不可达：", st.error) :
-      h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 } },
-        h(Chip, { accent: true }, "全部 " + st.data.total),
-        st.data.todayNew ? h(Chip, { accent: true }, "今日 +" + st.data.todayNew) : null,
-        (st.data.byStatus || []).slice(0, 5).map(x => h(Chip, { key: x.status }, x.status + " " + x.n))),
+      h("div", { style: { display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 } },
+        h(Chip, { accent: true, onClick: () => statClick("", ""), style: { cursor: "pointer", background: activeStat === "all" ? "var(--accent)" : undefined, color: activeStat === "all" ? "#fff" : undefined, borderColor: activeStat === "all" ? "var(--accent)" : undefined } }, "全部 " + st.data.total),
+        st.data.todayNew ? h(Chip, { accent: true, onClick: () => statClick("", ""), style: { cursor: "pointer" } }, "今日 +" + st.data.todayNew) : null,
+        favCount.data?.total ? h(Chip, { onClick: () => statClick("", "fav"), style: { cursor: "pointer", background: activeStat === "fav" ? "var(--accent)" : undefined, color: activeStat === "fav" ? "#fff" : undefined, borderColor: "#b4552f66" } }, "★" + favCount.data.total) : null,
+        (st.data.byStatus || []).slice(0, 5).map(x =>
+          h(Chip, { key: x.status, onClick: () => statClick(x.status, ""), style: { cursor: "pointer", background: activeStat === x.status ? "var(--accent)" : undefined, color: activeStat === x.status ? "#fff" : undefined } }, x.status + " " + x.n))),
     // 任务按钮（含勾选生成文案）
     h("div", { style: { display: "flex", gap: 6, margin: "8px 0", flexWrap: "wrap", alignItems: "center" } },
       pickedIds.length ? h(Btn, { kind: "accent", disabled: draft.running || pickedIds.length > 10, onClick: () => draft.start({ ids: pickedIds }), title: "对勾选岗位生成打招呼文案（去打招呼页查看/发送）" },
