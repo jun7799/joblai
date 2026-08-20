@@ -260,6 +260,15 @@ async function prepInterview(jobId, company){
   showTab('interview');
   await runTask('/api/interview-prep', '面试准备', { job_id: jobId, round });
 }
+function statClick(status, special){
+  showTab('jobs');
+  if (special === 'today') { $('#fScore').value = '0'; $('#fStatus').value = ''; $('#fQ').value = ''; state.page = 1; load(); toast('按收录时间展示最新岗位'); return; }
+  if (special === 'fav') { $('#fFav').checked = true; $('#fStatus').value = ''; state.page = 1; load(); toast('已筛选收藏岗位'); return; }
+  $('#fFav').checked = false;
+  $('#fStatus').value = status;
+  state.page = 1; load();
+  if (status) toast(`已筛选「${status}」`);
+}
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2200); }
 function esc(s){return (s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}}
@@ -267,9 +276,11 @@ function fmtDate(iso){ if(!iso) return '—'; const d=new Date(iso); return `${S
 
 async function loadStats(){
   const r = await (await fetch('/api/stats')).json();
-  $('#stats').innerHTML = `<span class="stat total">全部 <b>${r.total}</b></span>` +
-    (r.todayNew ? `<span class="stat today">今日新增 <b>+${r.todayNew}</b></span>` : '') +
-    r.byStatus.map(s=>`<span class="stat">${s.status} <b>${s.n}</b></span>`).join('');
+  const fav = await (await fetch('/api/jobs?fav_only=1&page_size=1')).json();
+  $('#stats').innerHTML = `<span class="stat total" style="cursor:pointer" onclick="statClick('')">全部 <b>${r.total}</b></span>` +
+    (r.todayNew ? `<span class="stat today" style="cursor:pointer" onclick="statClick('','today')">今日新增 <b>+${r.todayNew}</b></span>` : '') +
+    (fav.total ? `<span class="stat" style="cursor:pointer;border-color:var(--accent)" onclick="statClick('','fav')">★收藏 <b>${fav.total}</b></span>` : '') +
+    r.byStatus.map(s=>`<span class="stat" style="cursor:pointer" onclick="statClick('${s.status}')" title="点击筛选${s.status}">${s.status} <b>${s.n}</b></span>`).join('');
   const cdp = await (await fetch('/api/cdp-status')).json();
   $('#cdpDot').classList.toggle('ok', !!cdp.ok);
   $('#cdpDot').title = cdp.ok ? `CDP 正常（${cdp.tabs} tabs）` : ('CDP：' + (cdp.hint||''));
