@@ -217,7 +217,10 @@ textarea.wide{width:100%;min-height:90px;margin-top:6px;line-height:1.6}
 </div>
 
 <div class="tab-page" id="tab-strategy">
-<h3 style="margin:12px 22px 0;font-size:15px">⚙ 抓取与匹配策略 <span style="font-weight:400;color:var(--ink-3);font-size:12px">（保存即生效；也可在 DSH 里对管家说）</span></h3>
+<h3 style="margin:12px 22px 0;font-size:15px">🎯 求职策略卡</h3>
+<div id="strategyCardView" style="margin:6px 22px 0"></div>
+
+<h3 style="margin:20px 22px 0;font-size:15px">⚙ 抓取与匹配策略 <span style="font-weight:400;color:var(--ink-3);font-size:12px">（保存即生效；也可在 DSH 里对管家说）</span></h3>
 
   <div id="strategyForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 16px;padding:10px 4px 4px"></div>
   <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
@@ -271,6 +274,50 @@ function statClick(status, special, el){
   $('#fStatus').value = status;
   state.page = 1; load();
   if (status) toast(`已筛选「${status}」`);
+}
+async function loadStrategyCard(){
+  const r = await (await fetch('/api/onboarding')).json();
+  const card = r.goal?.strategyCard;
+  const el = $('#strategyCardView');
+  if (!card) {
+    el.innerHTML = `<div style="border:1px dashed var(--line);border-radius:10px;padding:16px;color:var(--ink-3);font-size:13px">
+      尚未生成求职策略卡。<br>
+      <button class="primary sm" style="margin-top:8px" onclick="regenCard()">🎯 生成我的策略卡</button>
+      <span style="font-size:11px;margin-left:6px">（会结合核心简历和你的输入生成定位/关键词/薪资锚/投递策略）</span>
+    </div>`;
+    return;
+  }
+  const stale = !card.basedOnResume && r.steps[3]?.done;
+  el.innerHTML = `
+    ${stale ? `<div style="border:1px solid rgba(180,136,47,.4);background:#fdf6ec;border-radius:8px;padding:6px 12px;margin-bottom:8px;font-size:12px;color:var(--warn)">📌 此卡生成时还没有核心简历，风险与薪资锚基于推测</div>` : ''}
+    <div style="border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fff">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+        <b style="font-size:14px">🎯 ${esc(card.positioning || '')}</b>
+        <button class="sm" onclick="regenCard()" title="基于最新简历重新生成">${card.basedOnResume ? '↻ 重新生成' : '基于简历刷新'}</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;font-size:13px;color:var(--ink-2)">
+        <div>🔑 关键词：<b>${esc((card.keywords||[]).join('、'))}</b></div>
+        <div>💰 ${esc(card.salaryAnchor || '')}</div>
+        <div>📍 ${esc((card.cities||[]).join('、'))}</div>
+        ${card.basedOnResume ? '<div style="color:var(--ok);font-size:11px">✓ 基于核心简历生成</div>' : ''}
+      </div>
+      <div style="margin-top:10px;font-size:12.5px;line-height:1.8;color:var(--ink-2)">
+        <b style="color:var(--ink)">📋 投递策略</b><br>${(card.strategy||[]).map(s=>'· '+esc(s)).join('<br>')}
+      </div>
+      ${(card.resumeRisks||[]).length ? `<div style="margin-top:8px;font-size:12.5px;line-height:1.8;color:var(--ink-2)">
+        <b style="color:var(--warn)">⚠ 简历风险</b><br>${card.resumeRisks.map(s=>'· '+esc(s)).join('<br>')}
+      </div>` : ''}
+    </div>`;
+}
+async function regenCard(){
+  const r = await (await fetch('/api/onboarding')).json();
+  const form = r.goal?.form || {};
+  const positions = prompt('目标岗位（必填）：', form.positions || 'AI产品经理');
+  if (!positions) return;
+  const cities = prompt('期望城市：', form.cities || '广州、深圳') || '';
+  const salary = prompt('期望薪资：', form.salary || '') || '';
+  const highlights = prompt('想强调的方向/优势：', form.highlights || '') || '';
+  await runTask('/api/goal-advisor', '策略卡', { form: { positions, cities, salary, highlights } });
 }
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2200); }
 function esc(s){return (s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -605,7 +652,7 @@ async function loadCities(){
   $('#fCity').innerHTML = '<option value="">全部城市</option>' + (c.cities||[]).map(x=>`<option>${x}</option>`).join('');
 }
 function refreshAll(){ load(); loadStats(); loadGreetings(); loadInterviews(); loadFunnel(); loadResumes(); }
-loadCities(); loadSetup(); loadStrategy(); refreshAll();
+loadCities(); loadSetup(); loadStrategy(); loadStrategyCard(); refreshAll();
 </script>
 </body>
 </html>

@@ -520,12 +520,25 @@ window.__ModuleLoader__.load({
 		function StrategyPane() {
 		  const [state, setState] = React.useState({ loading: true });
 		  const [msg, setMsg] = React.useState("");
+		  const ob = useJson("/api/onboarding");
+		  const card = ob.data?.goal?.strategyCard;
 		  const load = React.useCallback(async () => {
 		    setState({ loading: true });
 		    try { const r = await api("/api/strategy"); setState({ data: r.strategy }); }
 		    catch (e) { setState({ error: String(e.message || e) }); }
 		  }, []);
 		  React.useEffect(() => { load(); }, [load]);
+		
+		  const regenCard = async () => {
+		    const form = ob.data?.goal?.form || {};
+		    const positions = prompt("目标岗位（必填）：", form.positions || "AI产品经理");
+		    if (!positions) return;
+		    const cities = prompt("期望城市：", form.cities || "广州、深圳") || "";
+		    const salary = prompt("期望薪资：", form.salary || "") || "";
+		    const highlights = prompt("想强调的方向：", form.highlights || "") || "";
+		    const r = await post("/api/goal-advisor", { form: { positions, cities, salary, highlights } });
+		    if (r.ok) { ob.reload(); }
+		  };
 		
 		  if (state.loading) return h(Spin);
 		  if (state.error) return h(Empty, null, "不可达：", state.error);
@@ -545,6 +558,19 @@ window.__ModuleLoader__.load({
 		  };
 		
 		  return h("div", null,
+		    // ── 求职策略卡（置顶）──
+		    h("div", { className: "jl-sec" }, "🎯 求职策略卡"),
+		    card ? h("div", { className: "jl-plan" },
+		      h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline" } },
+		        h("b", null, card.positioning || ""),
+		        h(Btn, { onClick: regenCard }, card.basedOnResume ? "↻ 重新生成" : "基于简历刷新")),
+		      "\n🔑 ", (card.keywords || []).join("、"), " ｜💰 ", card.salaryAnchor || "", " ｜📍 ", (card.cities || []).join("、"),
+		      card.basedOnResume ? "" : "\n⚠ 此卡生成时还没有核心简历",
+		      (card.strategy || []).length ? "\n\n📋 投递策略：\n" + card.strategy.map(s => "· " + s).join("\n") : "",
+		      (card.resumeRisks || []).length ? "\n\n⚠ 简历风险：\n" + card.resumeRisks.map(s => "· " + s).join("\n") : "") : h("div", { className: "jl-plan", style: { color: "var(--ink-3)" } },
+		      "尚未生成策略卡。", h(Btn, { kind: "accent", onClick: regenCard, style: { marginLeft: 8 } }, "🎯 生成")),
+		    h("div", { style: { height: 14 } }, ""),
+		    // ── 采集策略表单 ──
 		    h("div", { style: { display: "grid", gridTemplateColumns: "1fr", gap: 9 } },
 		      STRATEGY_DEFS.map(d => {
 		        const v = s[d.key];
